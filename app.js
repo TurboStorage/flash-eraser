@@ -279,6 +279,7 @@ function render() {
     if (typeof d.leased === 'string' && d.leased) { const badge = document.createElement('span'); badge.className = 'devbadge inuse'; badge.textContent = 'In use'; badge.title = `In use: ${LEASED_TEXT[d.leased] ?? 'another operation'} is running on this disk`; name.append(' ', badge); }
     const n = diskNumber(d), suffix = serialSuffix(d, devices);
     const sub = document.createElement('small'); sub.textContent = display([n !== null ? `Disk ${n}` : d.path, d.bus || 'Unknown connection', suffix ? `S/N ${suffix}` : 'no serial reported'].filter(Boolean).join(' · ')); body.append(name, sub);
+    if (d.driverStack) { const drv = document.createElement('small'); drv.className = 'devdriver'; drv.textContent = display(d.driverStack.text); body.append(drv); }
     const size = document.createElement('span'); size.className = 'size'; size.textContent = capacity(d.size);
     button.append(icon, body, size); button.addEventListener('click', () => show(d)); box.append(button); deviceButtons.push({ button, device: d });
   }
@@ -300,6 +301,7 @@ async function refresh() {
   } catch (e) { $('#status').textContent = `Unable to discover devices: ${display(e.message)}`; $('#detail').textContent = 'Device information unavailable'; }
   finally { $('#refresh').disabled = false; }
 }
+const appVersion = () => document.querySelector('#app-version')?.textContent || null;
 function downloadJson(filename, report) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
@@ -307,7 +309,7 @@ function downloadJson(filename, report) {
 }
 function exportInventory() {
   if (!selected) return;
-  const report = { schemaVersion: 1, kind: 'read-only-inventory', observedAt, generatedAt: new Date().toISOString(),
+  const report = { schemaVersion: 1, kind: 'read-only-inventory', tool: { name: 'Flash Eraser', version: appVersion() }, observedAt, generatedAt: new Date().toISOString(),
     notice: 'Not a sanitization certificate. No erase, capacity verification, or independent identity validation was performed.', device: selected, health: selectedHealth, capabilities: selectedCapabilities };
   downloadJson('flash-eraser-inventory.json', report);
 }
@@ -316,7 +318,7 @@ function exportReadableInventory() {
   const escape = value => display(value ?? 'Unknown').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const volumes = !Array.isArray(selected.volumes) ? 'Unknown' : !selected.volumes.length ? 'None reported; other relationships may be missing.' : selected.volumes.map(v => [v.path || (v.partition ? `Partition ${v.partition}` : 'Unknown path'),v.type,v.filesystem,...(v.mountpoints || [])].filter(Boolean).join(' · ')).join(' | ');
   const observation = value => value ? Object.entries(value).filter(([,v]) => v !== null && v !== undefined).map(([k,v]) => `${k.replace(/([a-z])([A-Z])/g, '$1 $2')}: ${v}`).join(' · ') : 'Not performed';
-  const rows = [['Inventory observed', observedAt], ['Model', selected.shownModel || selected.model], ['Serial number', selected.serial], ['Reported unique ID', selected.reportedUniqueId], ['Firmware', selected.firmware], ['Path', selected.path], ['Connection', selected.bus], ['Reported capacity', capacity(selected.size)], ['Logical sector bytes', selected.logicalSector], ['System flag', selected.system], ['Boot flag', selected.boot], ['Read-only flag', selected.readOnly], ['Paging or swap observed', selected.pageFile === true || selected.swap === true ? 'Yes' : 'Unknown'], ['Paging observation source', selected.pagingSource], ['Reported partitions and devices', volumes], ['Inventory warnings', selected.warnings?.length ? selected.warnings.join(' ') : 'None reported; this does not establish safety.'], ['Source', selected.source], ['Health query', observation(selectedHealth)], ['NVMe inquiry', observation(selectedCapabilities)]];
+  const rows = [['Flash Eraser version', appVersion()], ['Inventory observed', observedAt], ['Model', selected.shownModel || selected.model], ['Serial number', selected.serial], ['Reported unique ID', selected.reportedUniqueId], ['Firmware', selected.firmware], ['Path', selected.path], ['Connection', selected.bus], ['Storage driver', selected.driverStack?.text], ['Reported capacity', capacity(selected.size)], ['Logical sector bytes', selected.logicalSector], ['System flag', selected.system], ['Boot flag', selected.boot], ['Read-only flag', selected.readOnly], ['Paging or swap observed', selected.pageFile === true || selected.swap === true ? 'Yes' : 'Unknown'], ['Paging observation source', selected.pagingSource], ['Reported partitions and devices', volumes], ['Inventory warnings', selected.warnings?.length ? selected.warnings.join(' ') : 'None reported; this does not establish safety.'], ['Source', selected.source], ['Health query', observation(selectedHealth)], ['NVMe inquiry', observation(selectedCapabilities)]];
   const body = rows.map(([label,value]) => `<tr><th>${escape(label)}</th><td>${escape(value)}</td></tr>`).join('');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Flash Eraser inventory</title><style>body{font:16px system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 1em;color:#20242a}h1{font-size:1.6em}.notice{border:2px solid #8a5300;padding:1em}table{border-collapse:collapse;width:100%;margin-top:1em}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:.6em;overflow-wrap:anywhere}th{width:32%}</style></head><body><h1>Read-only inventory</h1><p class="notice"><strong>Not a sanitization certificate.</strong> No erase, capacity verification or independent identity validation was performed. Values are OS or device reports and can be incomplete or inaccurate.</p><table>${body}</table></body></html>`;
   const url=URL.createObjectURL(new Blob([html],{type:'text/html'})); const link=document.createElement('a'); link.href=url; link.download='flash-eraser-inventory.html'; link.click(); setTimeout(()=>URL.revokeObjectURL(url),0);
@@ -351,6 +353,27 @@ function nvmeSummary(c) {
   if (errs.length) lines.push(`Not read: ${errs.map(([k, v]) => `${k} (${v})`).join('; ')}.`);
   return lines.join('\n');
 }
+// The storage driver, and the filter drivers (Windows) or layers (Linux) on the drive, from the drive listing.
+function storageSection(target) {
+  const s = target.driverStack, linux = s?.system === 'linux';
+  const rows = [['Storage driver', s?.text ?? 'Not reported']];
+  const notReadRow = `Not read${s?.reason ? `: ${s.reason}` : ''}`;
+  if (linux) {
+    if (!Array.isArray(s.layers)) rows.push(['Layers', notReadRow]);
+    else if (!s.layers.length) rows.push(['Layers', 'None found on the disk or its partitions']);
+    else rows.push(...s.layers.map((kind, i) => [`Layer ${i + 1}`, kind]));
+  } else if (s) {
+    if (!s.filters) rows.push(['Filter drivers', notReadRow]);
+    else {
+      const all = [...s.filters.disk.map((f) => ['On the disk', f]), ...s.filters.volumes.map((f) => ['On its volumes', f])];
+      if (!all.length) rows.push(['Filter drivers', 'None found on the disk or its volumes']);
+      else rows.push(...all.map(([where, f]) => [`${where}: ${f.service}`, [f.description, f.maker, f.version].filter(Boolean).join(', ') || 'no details read']));
+    }
+  }
+  const box = dataSection(linux ? 'Storage driver and layers' : 'Storage driver and filter drivers', rows, { open: true, plain: false });
+  if (s?.note) { const p = document.createElement('p'); p.className = 'erase-hint'; p.textContent = s.note; box.append(p); }
+  return box;
+}
 // SATA drive data (read only), shown in the same Drive data section as NVMe. Vendor-probe stays off for SATA.
 const yn = (v) => (v === true ? 'yes' : v === false ? 'no' : '—');
 // A string with bytes outside printable ASCII is shown as its raw hex, never a substituted value.
@@ -371,6 +394,7 @@ function renderAtaData(a, target) {
   body.replaceChildren(); $('#drive-data').hidden = false; $('#export-dump').disabled = true; $('#probe-vendor').disabled = true;
   if ($('#drive-data-empty')) $('#drive-data-empty').hidden = true;
   $('#drive-data-title').textContent = `${target.shownModel || target.model || 'Drive'} · ${target.path || ''}`;
+  body.append(storageSection(target));
   if (a.scsi) {
     body.append(dataSection('SAS drive data (read only)', [['Status', a.status], ['Serial (VPD page 80h)', a.scsi.identifySerial], ['Designator', a.scsi.designator ?? '—'], ['Logical block length (bytes)', txt(a.scsi.blockLength)], ['Logical blocks', txt(a.scsi.blocks)], ['Medium', a.scsi.media ?? 'not reported'],
       ...Object.entries(a.scsi.support).map(([id, s]) => [`Reports ${id.replace('scsi-sanitize-', 'sanitize ')}`, s])], { open: true, plain: false }));
@@ -590,12 +614,13 @@ function renderDriveData(c, target) {
   body.replaceChildren(); $('#drive-data').hidden = false; $('#export-dump').disabled = false; $('#probe-vendor').disabled = false;
   if ($('#drive-data-empty')) $('#drive-data-empty').hidden = true;
   $('#drive-data-title').textContent = `${target.shownModel || target.model || 'Drive'} · ${target.path || ''}`;
+  body.append(storageSection(target));
   if (c.status !== 'reported') { body.append(dataSection('Not available', [['reason', c.reason ?? 'no reason reported']], { open: true })); return; }
   const ci = c.controllerInfo || {}, os = c.os || {};
   body.append(dataSection('Overview', [
     ['Controller family', ci.family ?? 'not identified'], ['Controller (PCI ID)', c.storageDriver?.hidesDrive ? `hidden by ${c.storageDriver.name}` : ci.pci?.model ? `${ci.pci.model} (${ci.pci.pciId})` : ci.pci?.pciId ?? '—'],
     ['Vendor (Identify VID)', ci.vendor], ['PCIe link', c.storageDriver?.hidesDrive ? `hidden by ${c.storageDriver.name}` : os.controller?.link ? `${os.controller.link.currentSpeed ?? '?'} x${os.controller.link.currentWidth ?? '?'} (max ${os.controller.link.maxSpeed ?? '?'} x${os.controller.link.maxWidth ?? '?'})` : '—'],
-    ['Driver', os.controller?.driver ? [os.controller.driver.service, os.controller.driver.version].filter(Boolean).join(' ') : '—'],
+    ['Controller driver package', os.controller?.driver ? [os.controller.driver.service, os.controller.driver.version].filter(Boolean).join(' ') : '—'],
     ...(c.storageDriver ? [['Read through', `${c.storageDriver.route ?? 'no route'}${c.storageDriver.experimental ? ' (experimental: not yet proven on real hardware)' : ''}${c.storageDriver.reason ? `. ${c.storageDriver.reason}` : ''}`]] : []),
     ['Identity check', c.identity ? `${c.identity.result}${c.identity.field ? ` (${c.identity.field})` : ''}` : '—'],
     ['Access', `${c.access ?? '?'} via ${c.source}`], ['Vendor log probe', c.probeVendorLogs ? 'C0h–FFh probed' : 'listed logs only'],
@@ -629,6 +654,6 @@ function renderDriveData(c, target) {
   const errs = Object.entries({ ...(c.errors || {}), ...(os.errors || {}) });
   body.append(dataSection(`Not read (${errs.length})`, errs.length ? errs : [['—', 'everything requested was read']]));
 }
-function exportDump() { if (selectedCapabilities) downloadJson('flash-eraser-drive-dump.json', { notice: 'Raw read-only drive data. Contains serial numbers.', device: selected, data: selectedCapabilities }); }
+function exportDump() { if (selectedCapabilities) downloadJson('flash-eraser-drive-dump.json', { tool: { name: 'Flash Eraser', version: appVersion() }, notice: 'Raw read-only drive data. Contains serial numbers.', device: selected, data: selectedCapabilities }); }
 $('#export-dump')?.addEventListener('click', exportDump);
 $('#probe-vendor')?.addEventListener('click', () => queryCapabilities(true));

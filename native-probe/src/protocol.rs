@@ -110,6 +110,35 @@ pub enum Command {
         disk: Option<u32>,
         device: Option<String>,
     },
+    Drivers {
+        targets: Vec<DriverTarget>,
+    },
+}
+
+/// One listed disk to name the drivers of: its number, its device instance ID and its volume GUID paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverTarget {
+    pub disk: u32,
+    pub instance: String,
+    pub volumes: Vec<String>,
+}
+
+fn parse_drivers(rest: &[String]) -> Result<Command, String> {
+    let mut targets: Vec<DriverTarget> = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let value = words.next().ok_or_else(|| format!("{word} requires a value"))?;
+        match (word.as_str(), targets.last_mut()) {
+            ("--disk", _) => targets.push(DriverTarget { disk: parse_disk(value)?, instance: String::new(), volumes: Vec::new() }),
+            ("--id", Some(target)) if !value.is_empty() && value.len() <= 400 && !value.chars().any(char::is_control) => target.instance = value.clone(),
+            ("--volume", Some(target)) if value.starts_with(r"\\?\Volume{") && value.ends_with(r"}\") && value.len() == 49 => target.volumes.push(value.clone()),
+            _ => return Err(format!("unknown or misplaced argument: {word}")),
+        }
+    }
+    if targets.is_empty() || targets.len() > 256 || targets.iter().any(|target| target.instance.is_empty()) {
+        return Err("drivers takes --disk N --id ID [--volume PATH] for each disk".into());
+    }
+    Ok(Command::Drivers { targets })
 }
 
 // Note: PartialEq is implemented manually above for Command because f64 doesn't implement Eq,
@@ -119,6 +148,7 @@ impl PartialEq for Command {
         match (self, other) {
             (Self::Links { disk: a }, Self::Links { disk: b }) => a == b,
             (Self::Mounts, Self::Mounts) => true,
+            (Self::Drivers { targets: a }, Self::Drivers { targets: b }) => a == b,
             (Self::Temp { disk: a }, Self::Temp { disk: b }) => a == b,
             (
                 Self::NvmeQuery {
@@ -215,6 +245,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::Links { disk })
         }
+        "drivers" => parse_drivers(rest),
         "mounts" => {
             if !rest.is_empty() {
                 return Err(format!("unknown argument: {}", rest[0]));
@@ -600,5 +631,25 @@ mod tests {
         assert!(err.contains("\"schemaVersion\":1"));
         assert!(err.contains("\"ok\":false"));
         assert!(err.contains("\"error\":\"nope\""));
+    }
+}
+
+#[cfg(test)]
+mod driver_arguments {
+    use super::*;
+
+    fn parse(words: &[&str]) -> Result<Command, String> {
+        parse_args(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn each_disk_takes_its_id_and_volumes() {
+        let volume = r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\";
+        let got = parse(&["drivers", "--disk", "0", "--id", r"SCSI\DISK\1", "--volume", volume, "--disk", "2", "--id", r"USBSTOR\DISK\2"]).unwrap();
+        let target = |disk, instance: &str, volumes: &[&str]| DriverTarget { disk, instance: instance.into(), volumes: volumes.iter().map(|v| v.to_string()).collect() };
+        assert_eq!(got, Command::Drivers { targets: vec![target(0, r"SCSI\DISK\1", &[volume]), target(2, r"USBSTOR\DISK\2", &[])] });
+        for bad in [&["drivers"][..], &["drivers", "--id", "x"], &["drivers", "--disk", "0"], &["drivers", "--disk", "0", "--id", "x", "--volume", r"C:\"], &["drivers", "--disk", "0", "--id"]] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 }

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "flash-eraser-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "webview2-com",
  "windows",

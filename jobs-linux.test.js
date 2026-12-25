@@ -151,6 +151,16 @@ test('the Linux media scan engine stops on shouldStop', async (t) => {
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('a stop asked before the scan starts never starts the scan helper', async () => {
+  const { runLinuxScan } = await import('./linux-scan.js'), { mkdtemp, writeFile, rm } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'fe-stop-')); let started = 0;
+  try {
+    const file = path.join(dir, 'img'); await writeFile(file, Buffer.alloc(8 << 20));
+    const r = await runLinuxScan(file, { shouldStop: () => true, hash: false, threads: 2, nativeSpawn: () => { started++; return null; } });
+    assert.equal(started, 0); assert.equal(r.Stopped, true); assert.equal(r.BytesRead, 0); assert.equal(r.Sha256, null);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('the overwrite job can be stopped; the job ends failed with the stop recorded; a Sanitize job cannot', async () => {
   let release; const gate = new Promise((r) => { release = r; });
   const { r } = linuxRunner({ plan: () => ({ methods: ['overwrite', 'sanitize-block'].map((method) => ({ method, label: method, available: true, blockers: [] })) }),

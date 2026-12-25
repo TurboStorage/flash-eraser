@@ -96,7 +96,7 @@ export function driveSection(d) {
     row('NAND per channel / chip enable', '<span class="dim">needs vendor read</span>', '', spec?.channels ? `controller has ${spec.channels.value}` : ''),
     row('NAND interface speed', '<span class="dim">needs vendor read</span>', '', spec?.nandSpeed ? `controller up to ${spec.nandSpeed.value}` : ''),
   ];
-  return `<article class="drive"><header><h2>${esc(id?.model ?? d.device.model)}</h2><p>${esc(d.host)} · ${esc(d.device.path)} · serial ${esc(id?.serial ?? d.device.serial)} · read ${esc(d.collectedAt)}</p></header>
+  return `<article class="drive"><header><h2>${esc(id?.model ?? d.device.model)}</h2><p>${esc(d.host)} · ${esc(d.device.path)} · serial ${esc(id?.serial ?? d.device.serial)} · read ${esc(d.collectedAt)}${d.tool?.version ? ` · Flash Eraser ${esc(d.tool.version)}` : ''}</p></header>
   ${table('At a glance', glance)}
   ${table('Controller hardware (published specs)', specRows, { intro: model ? `Matched by PCI device ID ${pci?.vendorId}:${pci?.deviceId}.` : '' })}
   ${table('Low-level internals (CPU, DRAM, NAND)', lowLevel, { intro: d.vendor ? 'From the controller\'s vendor system-info read.' : d.reference ? `Not read live from this unit. ${d.vendorRefused ? `It refused the vendor read (${d.vendorRefused}). ` : ''}These values come from an archived VLO reading of the same model and firmware (${d.reference.model} ${d.reference.identifyFw}), so they describe this design, not necessarily this exact unit.` : 'Standard NVMe commands do not report these. They come from the controller\'s vendor system-info read, which has not been run on this drive.' })}

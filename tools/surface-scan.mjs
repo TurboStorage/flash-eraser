@@ -9,6 +9,7 @@ import { discover } from '../devices.js';
 import { scanPlan, runScan, openReadOnly, latencyMap, BUCKETS_MS } from '../surface-scan.js';
 import { cliTemp } from '../app-data.js';
 import { atWorkRefusal, refuseAtWork, watchAtWork, typedDisk } from '../linux-at-work.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, device: null, mode: 'sample', samples: 4096, chunkMiB: 1, json: null };
@@ -55,7 +56,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   out(`Latency: ${BUCKETS_MS.map((b, i) => `<${b} ms: ${result.buckets[i]}`).join(', ')}, >=${BUCKETS_MS.at(-1)} ms: ${result.buckets.at(-1)}`);
   out(`Map (start -> end; . <5 ms  : <20  + <100  # <500  @ >=500  X error):\n${latencyMap(result.regions)}`);
   for (const e of result.errors.slice(0, 10)) out(`  error at LBA ${e.lba}: ${e.code}`);
-  if (a.json) { await writeFile(a.json, JSON.stringify({ device: { path, model: d.model, serial: d.serial, size: d.size }, ...result }, null, 2)); out(`Saved ${a.json}`); }
+  if (a.json) { await writeFile(a.json, JSON.stringify({ tool: TOOL, device: { path, model: d.model, serial: d.serial, size: d.size }, ...result }, null, 2)); out(`Saved ${a.json}`); }
   return result;
 }
 

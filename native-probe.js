@@ -15,6 +15,7 @@ export const NATIVE_SCHEMA_VERSION = 1;
 export const ALLOWED_SUBCOMMANDS = Object.freeze([
   'links',
   'mounts',
+  'drivers',
   'temp',
   'nvme-query',
   'usb-bridge',

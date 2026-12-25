@@ -18,6 +18,7 @@ import { namedDrive, tellNotice } from '../erase-confirm.js';
 import { withKeepPowered } from '../erase-notes.js';
 import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
 import { discover } from '../devices.js';
+import { TOOL } from '../version.js';
 
 const JOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,7 +77,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   }
   r = withKeepPowered(r);
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

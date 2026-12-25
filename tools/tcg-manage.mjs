@@ -24,6 +24,7 @@ import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
 import { discover } from '../devices.js';
 import { controllerScopeBlockers, holdExclusive } from '../erase-exec.js';
 import { nvmeChange } from '../linux-recheck.js';
+import { TOOL } from '../version.js';
 
 // What the action needs to know about the drive (erase-exec.js inspect: identity, controller, TCG
 // Level 0 Discovery, in-use state of every namespace on the controller), and why it must not run.
@@ -120,7 +121,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
     } finally { await hold.release(); }
   }
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

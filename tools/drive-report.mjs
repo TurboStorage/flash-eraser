@@ -8,6 +8,7 @@ import { hostname } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { discover } from '../devices.js';
+import { VERSION } from '../version.js';
 import { queryNvme } from '../nvme-query.js';
 import { readNvmeStack } from '../win-stack.js';
 import { queryOsInfo } from '../os-info.js';
@@ -36,7 +37,7 @@ export async function collect({ disk, device: devPath, sudoNvme = false }, { pla
   const readStack = deps.readNvmeStack ?? (deps.queryNvme ? null : readNvmeStack);
   const nvmeDriver = platform === 'win32' && readStack && nvme.status === 'reported' ? await readStack(disk).catch(() => null) : null;
   const plan = nvme.status === 'reported' ? planErase({ platform, osBuild: nvme.osBuild ?? null, device, identifyController: nvme.identifyController ?? null, identifyNamespace: nvme.identifyNamespace ?? null, sanitizeLog: nvme.logs?.sanitize ?? null, selfTestLog: nvme.logs?.selfTest ?? null, identity: nvme.identity ?? null, linuxControllerPath: nvme.controller ?? null, tcg: nvme.tcg ?? null, nvmeDriver }) : null;
-  return { host: hostname(), platform, collectedAt: new Date().toISOString(), device, nvme, os, perf, tcg: nvme.tcg ?? null, plan, controllerModel: controllerModelFromPci(os.controller?.pci)?.model ?? null };
+  return { tool: { name: 'Flash Eraser', version: VERSION }, host: hostname(), platform, collectedAt: new Date().toISOString(), device, nvme, os, perf, tcg: nvme.tcg ?? null, plan, controllerModel: controllerModelFromPci(os.controller?.pci)?.model ?? null };
 }
 
 export async function main(argv) {

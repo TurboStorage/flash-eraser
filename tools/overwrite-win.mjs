@@ -16,6 +16,7 @@ import { cliTemp } from '../app-data.js';
 import { withKeepPowered } from '../erase-notes.js';
 import { windowsIdentityAmbiguous } from '../identifiers.js';
 import { overwriteAssurance } from '../assurance.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, standard: 'nist-800-88-clear', execute: false, confirm: null, serial: null, verify: 'sample', samples: 4096, progress: null, report: null };
@@ -84,7 +85,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   }
   r = withKeepPowered(r);
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

@@ -14,6 +14,7 @@
 import { createHash, createPublicKey, randomUUID, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 import { claimFromResult, legacyOutcome } from './assurance.js';
 import { eraseTimeText } from './ata.js';
+import { VERSION } from './version.js';
 
 export const CERT_SCHEMA = 2;
 
@@ -51,7 +52,7 @@ function driveFacts(methodId, result, method, device, readBefore) {
   return {};
 }
 
-export function buildCertificate({ readBefore = null, job, device, method, result, operator = null, host = null, tool = 'Flash Eraser', toolVersion = null, now = () => new Date(), conditions = null }) {
+export function buildCertificate({ readBefore = null, job, device, method, result, operator = null, host = null, tool = 'Flash Eraser', toolVersion = VERSION, now = () => new Date(), conditions = null }) {
   if (!device || !method) throw new TypeError('device and method required');
   const methodId = method.method ?? method.id;
   const claim = claimFromResult({ method: methodId, result, planEvidence: method });

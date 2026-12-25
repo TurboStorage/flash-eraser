@@ -23,6 +23,10 @@ fn main() {
             Ok(v) => print_ok(v),
             Err(e) => print_err(e),
         },
+        Command::Drivers { targets } => match native_probe::drivers::query_drivers(&targets) {
+            Ok(v) => print_ok(v),
+            Err(e) => print_err(e),
+        },
         Command::Mounts => match native_probe::discovery::query_mounts() {
             Ok(v) => print_ok(v),
             Err(e) => print_err(e),

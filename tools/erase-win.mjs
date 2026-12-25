@@ -36,6 +36,7 @@ import { findSavedBlocks, savedBlocksAdvice, runRestore, JOB_RE, jobRecordBlocke
 import { cliTemp, dataPath } from '../app-data.js';
 import { manifestPathFor } from '../win-manifest.js';
 import { windowsIdentityAmbiguous } from '../identifiers.js';
+import { TOOL } from '../version.js';
 
 // The erase call returns only when the drive has finished, so the percentage is read beside it, on the same schedule as
 // a guided job (erase-jobs.js followSanitize). One line per standstill goes to standard error; nothing else is sent.
@@ -110,7 +111,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
     const r = { action: 'status', disk: a.disk, model: id?.model?.trim() ?? device.model, sanitize: san, offline: device.offline === true, advice,
       ...(device.offline === true && (st === 1 || st === 3 || st === 4) ? { next: `The disk is still offline. Review the saved blocks and the recorded job before bringing it online with prep-disk.mjs --disk ${a.disk} --action online.` } : {}),
       savedBlocks, ...(saved.length ? { savedBlocksNote: 'Each saved-blocks file holds up to 12 KiB of user data in clear text; a successful --restore-markers deletes it.' } : {}) };
-    out(JSON.stringify(r, null, 2)); if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2)); return r;
+    out(JSON.stringify(r, null, 2)); if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2)); return r;
   }
   if (a.restoreMarkers) {
     const job = findSavedBlocks({ dir: jobsDir, serial: diskSerial }).find((j) => j.jobId.toLowerCase() === a.restoreMarkers.toLowerCase());
@@ -142,7 +143,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
       r = { ...preview, ...(await (deps.restore ?? runRestore)(a.disk, { diskSerial, identifySerial: id.serial.trim() }, { jobId: job.jobId, file: job.path, manifestFile })) };
     }
     out(JSON.stringify(r, null, 2));
-    if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+    if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
     return r;
   }
   // The driver is read for both SCSI routes: it picks the Sanitize route and labels a driver that was not analysed.
@@ -178,7 +179,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
     r = withKeepPowered(r);
   }
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

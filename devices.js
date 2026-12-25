@@ -6,6 +6,7 @@ import { readLinuxBlockLinks } from './linux-topology.js';
 import { observeLinuxSwap } from './linux-swap.js';
 import { sameReportedIdentifier } from './identifiers.js';
 import { runNativeProbe } from './native-probe.js';
+import { attachWindowsDrivers, readLinuxDriver } from './storage-driver.js';
 import { BOOT_MOUNTS, LSBLK_COLUMNS, markSystemUse, readSystemFacts } from './linux-system-use.js';
 import path from 'node:path';
 const run = promisify(execFile);
@@ -145,9 +146,9 @@ try { foreach ($v in @(Get-Volume -ErrorAction Stop)) { if ($v.Path) { $volFs[[s
   return `$ErrorActionPreference='Stop'
 $pageFiles = @(); $pageFilesRead = $false
 try { $pageFiles = @(Get-CimInstance Win32_PageFileUsage -ErrorAction Stop | ForEach-Object { $_.Name }); $pageFilesRead = $true } catch { }
-$ddFw = @{}
+$ddFw = @{}; $ddPnp = @{}
 $others = @(${wanted.join(',')})
-${wanted.length ? '' : `try { ${drives} | ForEach-Object { $others += [int]$_.Index; $ddFw[[string]$_.Index] = [string]$_.FirmwareRevision } } catch { }`}
+${wanted.length ? '' : `try { ${drives} | ForEach-Object { $others += [int]$_.Index; $ddFw[[string]$_.Index] = [string]$_.FirmwareRevision; $ddPnp[[string]$_.Index] = [string]$_.PNPDeviceID } } catch { }`}
 $poolReason = @{}
 $pdMedia = @{}; $pdSpindle = @{}; $pdFw = @{}; $pdCanPool = @{}
 try { ${physical} | ForEach-Object { $poolReason[[string]$_.DeviceId] = [string]$_.CannotPoolReason; $pdMedia[[string]$_.DeviceId] = [string]$_.MediaType; $pdSpindle[[string]$_.DeviceId] = $_.SpindleSpeed; $pdFw[[string]$_.DeviceId] = [string]$_.FirmwareVersion; $pdCanPool[[string]$_.DeviceId] = $_.CanPool } } catch { }
@@ -175,13 +176,13 @@ $result = @(${disks} | ForEach-Object {
   if ($null -eq $partitions -and [string]$disk.PartitionStyle -eq 'RAW') { $partitions = @() }
   $pageFileObserved = $null; if ($pageFilesRead) { $pageFileObserved = $false }
   foreach ($part in @($partitions)) { if ($null -ne $part) { foreach ($access in @($part.AccessPaths)) { if ($access -is [string] -and $access.Length -gt 0) { foreach ($file in $pageFiles) { if ($file -is [string] -and $file.StartsWith($access, [StringComparison]::OrdinalIgnoreCase)) { $pageFileObserved = $true } } } } } }
-  [pscustomobject]@{ Number=$disk.Number; Signature=$disk.Signature; FriendlyName=$disk.FriendlyName; SerialNumber=$disk.SerialNumber; UniqueId=$disk.UniqueId; FirmwareVersion=$disk.FirmwareVersion; Size=$disk.Size; BusType=[string]$disk.BusType; MediaType=$pdMedia[[string]$disk.Number]; DeviceFirmware=$ddFw[[string]$disk.Number]; PhysicalDiskFirmware=$pdFw[[string]$disk.Number]; CanPool=$pdCanPool[[string]$disk.Number]; PartitionStyle=[string]$disk.PartitionStyle; SpindleSpeed=$pdSpindle[[string]$disk.Number]; LogicalSectorSize=$disk.LogicalSectorSize; PhysicalSectorSize=$disk.PhysicalSectorSize; HealthStatus=[string]$disk.HealthStatus; OperationalStatus=[string]$disk.OperationalStatus; IsSystem=$disk.IsSystem; IsBoot=$disk.IsBoot; IsReadOnly=$disk.IsReadOnly; IsOffline=$disk.IsOffline; IsClustered=$disk.IsClustered; PoolReason=$poolReason[[string]$disk.Number]; PageFileObserved=$pageFileObserved; Partitions=$partitions }
+  [pscustomobject]@{ Number=$disk.Number; Signature=$disk.Signature; FriendlyName=$disk.FriendlyName; SerialNumber=$disk.SerialNumber; UniqueId=$disk.UniqueId; FirmwareVersion=$disk.FirmwareVersion; Size=$disk.Size; BusType=[string]$disk.BusType; MediaType=$pdMedia[[string]$disk.Number]; DeviceFirmware=$ddFw[[string]$disk.Number]; PhysicalDiskFirmware=$pdFw[[string]$disk.Number]; CanPool=$pdCanPool[[string]$disk.Number]; PartitionStyle=[string]$disk.PartitionStyle; SpindleSpeed=$pdSpindle[[string]$disk.Number]; LogicalSectorSize=$disk.LogicalSectorSize; PhysicalSectorSize=$disk.PhysicalSectorSize; HealthStatus=[string]$disk.HealthStatus; OperationalStatus=[string]$disk.OperationalStatus; IsSystem=$disk.IsSystem; IsBoot=$disk.IsBoot; IsReadOnly=$disk.IsReadOnly; IsOffline=$disk.IsOffline; IsClustered=$disk.IsClustered; PoolReason=$poolReason[[string]$disk.Number]; PageFileObserved=$pageFileObserved; Partitions=$partitions; PnpId=$ddPnp[[string]$disk.Number] }
 })
 ConvertTo-Json -InputObject $result -Depth 6 -Compress`;
 }
 
 // Linux reads lsblk and sysfs, which send no drive a command, so it lists every disk.
-export async function discover({ nativeProbe, skip = [], only = [], platform = process.platform, exec = run, readFacts = readSystemFacts, firmwareEntries = cachedBootEntries, gptNames = readGptNamesAll } = {}) {
+export async function discover({ nativeProbe, skip = [], only = [], platform = process.platform, exec = run, readFacts = readSystemFacts, firmwareEntries = cachedBootEntries, gptNames = readGptNamesAll, readDriver = readLinuxDriver } = {}) {
   if (platform === 'win32') {
     const script = windowsInventoryScript(skip, only);
     const [{ stdout }, mounts] = await Promise.all([
@@ -191,7 +192,9 @@ export async function discover({ nativeProbe, skip = [], only = [], platform = p
     ]);
     const rows = [JSON.parse(stdout)].flat();
     const names = await gptNames(rows.filter((d) => String(d.PartitionStyle).toUpperCase() === 'GPT' && Number.isSafeInteger(d.Number)).map((d) => d.Number));
-    return annotateVirtualMounts(normalizeWindows(rows, { entries: firmwareEntries(), names }), mounts);
+    const listed = annotateVirtualMounts(normalizeWindows(rows, { entries: firmwareEntries(), names }), mounts);
+    // The drivers of all listed disks come from one helper call. A listing of named disks (a check) leaves them out.
+    return only.length ? listed : attachWindowsDrivers(listed, rows, nativeProbe ?? runNativeProbe);
   }
   if (platform === 'linux') {
     const args = ['--json','--bytes','--paths','--tree','--output',LSBLK_COLUMNS];
@@ -203,6 +206,7 @@ export async function discover({ nativeProbe, skip = [], only = [], platform = p
     const devices = await markSystemUse(normalizeLinux(listed), listed, await readFacts());
     const swap = await observeLinuxSwap();
     return Promise.all(devices.map(async device => ({ ...device,
+      driverStack: await readDriver(device.path),
       swap: device.swap === true || [device.kernelDeviceNumber, ...device.volumes.map(v => v.kernelDeviceNumber)].some(n => n && swap.deviceNumbers.includes(n)) ? true : null,
       pagingSource: [device.swap === true ? 'lsblk' : null, [device.kernelDeviceNumber, ...device.volumes.map(v => v.kernelDeviceNumber)].some(n => n && swap.deviceNumbers.includes(n)) ? '/proc/swaps and device metadata' : null].filter(Boolean).join(', ') || null,
       topology: device.kernelDeviceNumber ? await readLinuxBlockLinks(device.kernelDeviceNumber) : null,

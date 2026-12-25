@@ -182,7 +182,7 @@ export async function runLinuxScan(target, opts = {}) {
   if (expect === 'seed' && !(typeof seed === 'bigint' && seed >= 0n && seed < 1n << 64n)) throw new RangeError('seed');
   if (expect === 'seed' && offset % 4096) throw new RangeError('offset must be 4 KiB aligned for the stream check');
   if (process.platform === 'linux' || opts.nativeSpawn) {
-    if (stopPath && existsSync(stopPath)) {
+    if ((stopPath && existsSync(stopPath)) || shouldStop?.()) {
       const len = (length ?? info.size - offset) - ((length ?? info.size - offset) % info.sector);
       const nChunks = Math.ceil(len / chunk), count = samples > 0 && samples < nChunks ? samples : nChunks, sampled = samples > 0 && samples < nChunks;
       return { ok: true, target: info.device ? `device ${target}` : 'file', expect, readOnly: true, directIo: true, size: info.size, sector: info.sector, offset, length: len, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,

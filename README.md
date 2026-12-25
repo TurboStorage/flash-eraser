@@ -8,8 +8,8 @@ Flash Eraser erases SSDs and hard drives with the drive's own erase commands, th
 
 | System | File |
 |---|---|
-| Windows 11, 64-bit | [flash-eraser-0.1.0-windows-x64.zip](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.0/flash-eraser-0.1.0-windows-x64.zip) |
-| Linux, 64-bit Intel or AMD | [flash-eraser-0.1.0-linux-x64.tar.gz](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.0/flash-eraser-0.1.0-linux-x64.tar.gz) |
+| Windows 11, 64-bit | [flash-eraser-0.1.1-windows-x64.zip](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.1/flash-eraser-0.1.1-windows-x64.zip) |
+| Linux, 64-bit Intel or AMD | [flash-eraser-0.1.1-linux-x64.tar.gz](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.1/flash-eraser-0.1.1-linux-x64.tar.gz) |
 
 [All releases and checksums](https://github.com/TurboStorage/flash-eraser/releases) · [Website](https://eyesonflash.com/software/flash-eraser/)
 

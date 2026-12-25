@@ -16,13 +16,17 @@
     const letters = [...new Set(vols.flatMap((v) => v.mountpoints ?? []).filter((p) => p && !p.startsWith('\\\\?\\')).map((p) => p.replace(/^([A-Z]:)\\$/i, '$1')))];
     const expected = { model: selected.model ?? null, serial: selected.serial ?? null, uniqueId: selected.reportedUniqueId ?? null, identifySerial, size: selected.size ?? null, path: selected.path ?? null };
     return { name: n ? `Disk ${n}` : selected.path ?? '', model: trim(c?.identifyController?.model) || trim(selected.shownModel) || trim(selected.model) || 'Model not reported', serial: identifySerial || trim(selected.serial) || trim(selected.reportedUniqueId) || null,
-      size: Number.isFinite(selected.size) ? capacity(selected.size) : 'not reported', letters, windows: Boolean(n), notice: selected.systemNotice ?? null, expected };
+      size: Number.isFinite(selected.size) ? capacity(selected.size) : 'not reported', letters, windows: Boolean(n), notice: selected.systemNotice ?? null, driver: selected.driverStack?.text ?? null, nativeDriver: selected.driverStack?.native === true, expected };
   }
 
   function facts(box, d) {
     box.replaceChildren(); if (!d) return;
-    const cell = (label, value, cls = '') => { const w = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'); w.className = cls; t.textContent = label; v.textContent = display(value); w.append(t, v); box.append(w); };
+    const cell = (label, value, cls = '') => { const w = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'); w.className = cls; t.textContent = label; v.textContent = display(value); w.append(t, v); box.append(w); return w; };
     cell(d.name, d.model, 'wide'); cell('Serial', d.serial ?? 'not reported', 'serial'); cell('Size', d.size); cell(d.windows ? 'Letters' : 'Mounted on', d.letters.join(' ') || 'none');
+    if (d.driver) {
+      const w = cell('Storage driver', d.driver, 'wide driver');
+      if (d.nativeDriver) { const v = document.createElement('dd'); v.textContent = 'No erase has run on this driver yet, so it is experimental here. It is not blocked.'; w.append(v); }
+    }
     // What the listing says is installed on the drive: the title, then what was found.
     if (d.notice) {
       const w = document.createElement('div'), t = document.createElement('dt'); w.className = 'wide system-notice'; t.textContent = display(d.notice.title); w.append(t);

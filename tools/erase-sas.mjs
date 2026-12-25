@@ -20,6 +20,7 @@ import { discover } from '../devices.js';
 import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
 import { METHODS, unitsText } from '../scsi-sanitize-flow.js';
 import { shellArg } from '../shell-arg.js';
+import { TOOL } from '../version.js';
 
 export const ACTIONS = Object.freeze(['preview', 'erase', 'settle']);
 
@@ -132,7 +133,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   });
   if (!change && a.action !== 'preview') note(`Preview only. Add --execute --confirm ERASE to ${a.action}.`);
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   if (change && !r.ok) process.exitCode = 1;
   return r;
 }

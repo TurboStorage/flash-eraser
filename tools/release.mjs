@@ -121,13 +121,19 @@ export function makeZip(entries, date = new Date()) {
   return Buffer.concat([...locals, cd, end]);
 }
 
+// cmd.exe needs CRLF line endings in a batch file, so .cmd files are packed with them whatever the checkout has.
+function packed(root, f) {
+  const data = readFileSync(path.join(root, f));
+  return f.endsWith('.cmd') ? Buffer.from(data.toString('latin1').replace(/\r?\n/g, '\r\n'), 'latin1') : data;
+}
+
 // The zip entries (name under the top folder, bytes, mode) after every check passes. Throws otherwise.
 export function releaseEntries(root = ROOT) {
   const { name, version, files } = releaseFiles(root);
   const missing = releaseProblems(files, root);
   if (missing.length) throw new Error(`files missing from package.json "files" or the release set:\n  ${missing.join('\n  ')}`);
   const top = `${name}-${version}`;
-  return { top, files, entries: files.map((f) => ({ name: `${top}/${f}`, data: readFileSync(path.join(root, f)), mode: f.endsWith('.sh') ? 0o755 : 0o644 })) };
+  return { top, files, entries: files.map((f) => ({ name: `${top}/${f}`, data: packed(root, f), mode: f.endsWith('.sh') ? 0o755 : 0o644 })) };
 }
 
 export function buildRelease(root = ROOT, { outDir = path.join(root, 'dist') } = {}) {

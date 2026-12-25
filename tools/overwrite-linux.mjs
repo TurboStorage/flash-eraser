@@ -16,6 +16,7 @@ import { namedDrive, tellNotice } from '../erase-confirm.js';
 import { withKeepPowered } from '../erase-notes.js';
 import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
 import { discover } from '../devices.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { serial: null, standard: DEFAULT_STANDARD, execute: false, confirm: null, verify: 'sample', samples: 4096, report: null };
@@ -49,7 +50,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   const r = withKeepPowered(await overwriteLinux(a.serial, { execute: a.execute, expected: a.execute ? namedDrive(a) : null, verify: a.verify, samples: a.samples, standard: a.standard,
     deps: { ...deps, onProgress: (p) => { const s = p.phase === 'verify' ? `capacity check ${Math.floor((100 * p.verified) / p.of)}% (${p.mismatch} mismatching blocks)` : `pass ${p.pass} of ${p.passes} (${p.label}) ${Math.floor((100 * p.written) / p.size)}%`; if (s !== last) { last = s; process.stderr.write(`\r${s}   `); } } } }));
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

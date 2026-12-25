@@ -11,6 +11,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { runScan, compareScans } from '../media-scan.js';
 import { cliTemp } from '../app-data.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, file: null, offset: 0, length: null, regionGiB: 1, chunkMiB: 4, hash: true, expect: 'none', pattern: null, seed: null, progress: null, report: null, compare: null };
@@ -47,7 +48,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   if (a.compare) r.comparison = compareScans(JSON.parse(await readFile(a.compare, 'utf8')).raw, r.raw, { regionGiB: a.regionGiB });
   const { raw, ...shown } = r;
   out(JSON.stringify({ ...shown, throughputSamples: raw?.Throughput?.length ?? 0, slowest: raw?.Slowest?.slice(0, 5) ?? [] }, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, (k, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, (k, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
   return r;
 }
 

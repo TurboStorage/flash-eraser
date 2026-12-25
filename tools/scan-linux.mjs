@@ -10,6 +10,7 @@ import { getMode, summarizeScan } from '../media-scan.js';
 import { cliTemp } from '../app-data.js';
 import { discover } from '../devices.js';
 import { atWorkRefusal, refuseAtWork, watchAtWork, linkedPath, wholeDisk } from '../linux-at-work.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { dev: null, file: null, mode: 'fingerprint', threads: null, samples: null, chunkMiB: 4, hash: null, reread: null, expect: null, pattern: null, progress: null, stop: null, report: null };
@@ -43,7 +44,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   if (watch?.why) Object.assign(raw, { Stopped: true, AtWork: watch.why });
   const r = { mode: m.id, raw, ...summarizeScan(raw) };
   out(JSON.stringify({ mode: r.mode, result: r.result, ok: r.ok, content: r.content, latency: r.latency, unreadableSectors: r.unreadableSectors, mismatchBlocks: r.mismatchBlocks, fingerprint: r.fingerprint }, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }));
   return r;
 }
 

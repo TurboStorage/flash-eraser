@@ -1,5 +1,6 @@
 pub mod bridge;
 pub mod discovery;
+pub mod drivers;
 pub mod handles;
 pub mod monitor;
 pub mod nvme;

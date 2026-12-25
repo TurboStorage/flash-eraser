@@ -18,6 +18,7 @@ import { cliTemp } from '../app-data.js';
 import { namedDrive, tellNotice } from '../erase-confirm.js';
 import { atWorkRefusal, holdAtWork, noMark, refuseAtWork } from '../linux-at-work.js';
 import { discover } from '../devices.js';
+import { TOOL } from '../version.js';
 
 export function parseArgs(argv) {
   const a = { serial: null, action: null, execute: false, confirm: null, ses: 1, method: null, report: null };
@@ -55,7 +56,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
     r = await step(a.action, a.serial, { execute: a.execute, expected: a.execute ? namedDrive(a) : null, ses: a.ses, method: a.method, deps: { onStall: (s) => note(s.text), ...deps } });
   } finally { mark.release(); }
   out(JSON.stringify(r, null, 2));
-  if (a.report) await writeFile(a.report, JSON.stringify(r, null, 2));
+  if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
   return r;
 }
 

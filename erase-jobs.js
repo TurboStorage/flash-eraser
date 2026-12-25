@@ -19,6 +19,7 @@ import { writeFile as writeFileFs, readdir, mkdir, rm, rename } from 'node:fs/pr
 import os from 'node:os';
 import path from 'node:path';
 import { buildCertificate, certificateHtml } from './certificate.js';
+import { VERSION } from './version.js';
 import { claimFromResult } from './assurance.js';
 import { baseComId, PSID_RE } from './tcg-erase.js';
 import { makeRunDir, removeRunDir } from './elevated-paths.js';
@@ -223,7 +224,7 @@ export function drivesStateRead(result) {
   return next.some((a) => !['read-again', 'wait', 'settle'].includes(a)) || (!next.length && !result.error);
 }
 
-export function createJobRunner({ platform = process.platform, executors, query, plan, isAdmin, monitor = null, explainHeld = null, store = null, now = () => new Date(), tmp = dataPath('tmp'), runDir = makeRunDir, removeRun = removeRunDir, removeFile = (f) => rm(f, { force: true }), writeStop = (f) => writeFileFs(f, 'stop', { flag: 'wx' }), makeDir = async (d) => { if (d === dataPath('tmp')) dataDir('tmp'); else await mkdir(d, { recursive: true }); }, readText = async (p) => readPlain(p), linuxSavedPath = tcgSavedPathHere, operator = os.userInfo?.().username ?? null, host = os.hostname?.() ?? null, toolVersion = null, sanitizeWait, owner = PROCESS_OWNER, isOwnerAlive = ownerAlive, certify = buildCertificate, desk = createSecretDesk(), passwordFileOf = () => null, busy = () => null }) {
+export function createJobRunner({ platform = process.platform, executors, query, plan, isAdmin, monitor = null, explainHeld = null, store = null, now = () => new Date(), tmp = dataPath('tmp'), runDir = makeRunDir, removeRun = removeRunDir, removeFile = (f) => rm(f, { force: true }), writeStop = (f) => writeFileFs(f, 'stop', { flag: 'wx' }), makeDir = async (d) => { if (d === dataPath('tmp')) dataDir('tmp'); else await mkdir(d, { recursive: true }); }, readText = async (p) => readPlain(p), linuxSavedPath = tcgSavedPathHere, operator = os.userInfo?.().username ?? null, host = os.hostname?.() ?? null, toolVersion = VERSION, sanitizeWait, owner = PROCESS_OWNER, isOwnerAlive = ownerAlive, certify = buildCertificate, desk = createSecretDesk(), passwordFileOf = () => null, busy = () => null }) {
   const jobs = new Map();
   const activeDisks = new Map();
   const startingDisks = new Set();
