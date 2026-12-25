@@ -31,7 +31,7 @@ The downloads are not signed, so Windows may show a SmartScreen warning. Compare
 
 ![A running erase at 68 percent](docs/images/running.png)
 
-**It reads the drive back afterwards** and writes a certificate file that says what was checked and what was not.
+**It reads the drive back afterwards** and offers a certificate that says what was checked and what was not. Save it as a file before you close the app, because the app does not keep it.
 
 ![A finished erase: all test blocks and samples read back as they should](docs/images/result.png)
 
