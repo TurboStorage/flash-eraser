@@ -40,7 +40,7 @@
       // The time limit passed while the drive still worked: the job let go of the disk, the erase did not finish.
       if (st.result?.stillRunning && id === 'finish') return { id, state: 'released', from: at(seen[i].at), ms: end - at(seen[i].at) };
       const next = seen[i + 1], current = !next && !ended;
-      return { id, state: current ? 'current' : id === stopped ? (st.result?.stillRunning ? 'working' : st.result?.stopped ? 'halted' : st.state === 'unknown' ? 'unsure' : 'bad') : 'done', from: at(seen[i].at), ms: (next ? at(next.at) : end) - at(seen[i].at) };
+      return { id, state: current ? 'current' : id === stopped ? (st.result?.stillRunning ? 'working' : st.result?.stopped ? 'halted' : ['unknown', 'partly-checked', 'not-checked'].includes(st.state) ? 'unsure' : 'bad') : 'done', from: at(seen[i].at), ms: (next ? at(next.at) : end) - at(seen[i].at) };
     });
   }
 
@@ -163,8 +163,11 @@
 
   // A read-back that reports counts and no positions, in words.
   function readSummary(x) {
-    const parts = [`test blocks still there: ${x.markersLeft ?? '?'}`, `partition signatures: ${x.signatures?.length ?? '?'}`, `sampled blocks read: ${x.samples ?? '?'}, not as expected: ${x.samplesOff ?? '?'}`];
+    const n = x.samplesPlanned > (x.samples ?? 0) ? `${x.samples ?? 0} of ${x.samplesPlanned}` : x.samples ?? '?';
+    const parts = [`test blocks still there: ${x.markersLeft ?? '?'}`, `partition signatures: ${x.signatures?.length ?? '?'}`, x.expect === 'any' ? `sampled blocks read: ${n}, holding a test block: ${x.samplesOff ?? '?'}` : `sampled blocks read: ${n}, not as expected: ${x.samplesOff ?? '?'}`];
+    if (x.patternOff > 0 && !(x.samplesOff > 0)) parts.push(`other bytes, which a crypto erase allows: ${x.patternOff}`);
     if (x.dataSamples > 0) parts.push(`old data still readable: ${x.dataSurvived ?? '?'} of ${x.dataSamples} samples`);
+    if (x.dataUnread > 0) parts.push(`blocks that could not be read before the erase, so not compared: ${x.dataUnread}`);
     if (x.notReturned > 0) parts.push(`reads that returned no data: ${x.notReturned}`);
     const text = parts.join('; ');
     return `${x.error ? `Read back stopped: ${x.error}. ` : ''}${text[0].toUpperCase()}${text.slice(1)}. This route reports no positions.`;
@@ -176,21 +179,23 @@
     v.strip.hidden = over; if (over) return;
     box.replaceChildren(); v.nearStrip = null;
     if (!c || !size) { legend(v.stripHead, 'Read-back positions', []); const began = st.live.stages.some((x) => x.id === 'verify'), ended = st.state !== 'running'; box.append(make('p', 'elive-wait', ended && st.result?.verify ? readSummary(st.result.verify) : began ? (ended ? 'The read-back ran, but gave no positions to show. The result is below.' : 'The drive is being read back.') : ended ? 'No read-back ran.' : 'Shown when the drive is read back after the erase.')); v.stripNote.textContent = ''; return; }
-    const strict = c.patternRequired !== false;
-    const lanes = [['Test blocks', c.m, 'gone', 'still there', true], ['Samples', c.s, 'read as expected', strict ? 'read as something else' : 'hold other bytes', strict], ['Old data', c.d, 'changed', 'still readable', true]].filter(([, l]) => l.length);
-    legend(v.stripHead, 'Read-back positions', [['ok', 'as it should be'], ...(lanes.some(([, l, , , must]) => must && l.some((x) => !x[1])) ? [['bad', 'not as it should be']] : []), ...(lanes.some(([, l, , , must]) => !must && l.some((x) => !x[1])) ? [['other', 'other bytes, allowed after a crypto erase']] : [])]);
+    // Only a sample with a known pattern can read as expected. Otherwise it is looked through for the test block, no more.
+    const known = c.expect === 'zeros' || c.expect === 'ones', good = known ? `read as ${c.expect}` : c.expect === 'any' ? 'free of the test block' : 'read as expected';
+    const lanes = [['Test blocks', c.m, 'gone', 'still there'], ['Samples', c.s, good, known ? 'read as something else' : 'hold the test block'], ['Old data', c.d, 'changed', 'still readable']].filter(([, l]) => l.length);
+    const bad = (x) => !x[1] && !x[2], some = (f) => lanes.some(([, l]) => l.some(f));
+    legend(v.stripHead, 'Read-back positions', [['ok', 'as it should be'], ...(some(bad) ? [['bad', 'not as it should be']] : []), ...(some((x) => x[2]) ? [['other', 'other bytes, allowed after a crypto erase']] : [])]);
     const W = Math.max(320, box.clientWidth || 600), L = 88, R = 88, lh = 24, H = lanes.length * lh + 20, w = W - L - R, X = (o) => L + (w * o) / size, hits = [];
     const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': lanes.map(([n, l, good]) => `${n}: ${l.filter((x) => x[1]).length} of ${l.length} ${good}`).join('. ') }, box);
-    lanes.forEach(([name, list, good, not, must], i) => {
-      const y = i * lh + lh / 2, okN = list.filter((x) => x[1]).length, failed = must && okN < list.length;
+    lanes.forEach(([name, list, good, not], i) => {
+      const y = i * lh + lh / 2, okN = list.filter((x) => x[1]).length, failed = list.some(bad), mark = failed ? '✖ ' : okN === list.length ? '✔ ' : '';
       const t = svg('text', { x: 0, y: y + 4, fill: C.axis, 'font-size': 11 }, s); t.textContent = name;
       svg('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: C.grid }, s);
-      for (const [off, ok] of [...list].sort((a, b) => b[1] - a[1])) { const x = X(off), tall = !ok && must ? 9 : 6; svg('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: y - tall, y2: y + tall, stroke: ok ? C.ok : must ? C.bad : C.other, 'stroke-width': 2 }, s); hits.push({ x, y, text: `${name}, ${gb(off)}: ${ok ? good : not}` }); }
-      const n = svg('text', { x: W, y: y + 4, fill: failed ? C.bad : C.axis, 'font-size': 11, 'text-anchor': 'end' }, s); n.textContent = `${failed ? '✖' : '✔'} ${okN} of ${list.length}`;
+      for (const [off, ok, other] of [...list].sort((a, b) => b[1] - a[1])) { const x = X(off), tall = ok || other ? 6 : 9; svg('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: y - tall, y2: y + tall, stroke: ok ? C.ok : other ? C.other : C.bad, 'stroke-width': 2 }, s); hits.push({ x, y, text: `${name}, ${gb(off)}: ${ok ? good : other ? 'other bytes, allowed after a crypto erase' : not}` }); }
+      const n = svg('text', { x: W, y: y + 4, fill: failed ? C.bad : C.axis, 'font-size': 11, 'text-anchor': 'end' }, s); n.textContent = `${mark}${okN} of ${list.length}`;
     });
     for (const [x, anchor, text] of [[L, 'start', '0'], [W - R, 'end', gb(size)]]) { const t = svg('text', { x, y: H - 4, fill: C.muted, 'font-size': 11, 'text-anchor': anchor }, s); t.textContent = text; }
     v.nearStrip = (x, y) => { const n = hits.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a), { x: -1e6, y: -1e6 }); return Math.hypot(n.x - x, n.y - y) < 16 ? n.text : null; };
-    v.stripNote.textContent = 'Each tick is one block read from the drive after the erase.';
+    v.stripNote.textContent = `Each tick is one block read from the drive after the erase.${c.expect === 'any' ? ' What this drive returns for blocks after the erase is not known here, so samples are only searched for the test block.' : ''}`;
   }
 
   function drawTable(st, stages) {
@@ -210,7 +215,7 @@
     const nowMs = at(st.now), running = st.state === 'running', stages = stagesOf(st), over = st.method === 'overwrite', cur = stages.find((s) => s.state === 'current');
     const readings = st.live.readings, last = readings.at(-1), a = over ? amounts(st) : null; let hero, sub, age = null;
     const step = `Step ${cur ? stages.indexOf(cur) + 1 : 0} of ${stages.length}`;
-    if (!running) { hero = ['passed', 'done'].includes(st.state) ? 'Done' : st.result?.stillRunning ? 'Still running' : st.result?.stopped ? 'Stopped' : 'Ended'; sub = 'Result below'; }
+    if (!running) { hero = ['passed', 'done'].includes(st.state) ? 'Done' : st.result?.stillRunning ? 'Still running' : st.result?.stopped ? 'Stopped' : { 'partly-checked': 'Partly checked', 'not-checked': 'Not checked' }[st.state] ?? 'Ended'; sub = 'Result below'; }
     else if (cur?.id === 'erase' && last) { hero = pct(last.percent); const left = st.live.stall ? null : sanitizeLeft(readings, nowMs); sub = left ? about(left) : 'percent from the drive'; age = nowMs - at(last.at); }
     else if (cur?.id === 'write' && a.size) {
       hero = pct((100 * ((a.pass - 1) * a.size + a.written)) / (a.passes * a.size));

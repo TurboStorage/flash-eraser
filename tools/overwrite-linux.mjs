@@ -38,6 +38,9 @@ export function parseArgs(argv) {
   return a;
 }
 
+// Anything but a preview, the list of standards or a passed run ends with 1.
+export const failed = (r) => !Array.isArray(r) && !r.dryRun && r.ok !== true;
+
 export async function main(argv, { platform = process.platform, out = console.log, note = console.error, deps = {} } = {}) {
   const a = parseArgs(argv);
   if (a.standard === 'list') { const list = STANDARDS.map((x) => ({ id: x.id, name: x.name, passes: x.passes.length, origin: x.origin })); out(JSON.stringify(list, null, 2)); return list; }
@@ -56,5 +59,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch(e => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch(e => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

@@ -172,7 +172,7 @@ test('a failed sanitize is seen and restarted on an old kernel too', () => withB
   b.sim.failSanitize();
   const inspected = await b.run('inspect');
   assert.equal(inspected.sanitizeStatus.failed, true);
-  assert.equal((await b.run('erase', { method: 'ata-sanitize-block' })).ok, true);
+  assert.deepEqual((({ ok, error, readBackGap }) => [ok, error, readBackGap])(await b.run('erase', { method: 'ata-sanitize-block' })), [false, null, 'partial']);
   assert.equal(b.kernel.dSense, false);
 }));
 

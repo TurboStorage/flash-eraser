@@ -356,7 +356,7 @@ test('linux-scan scan-direct JSONL aggregation and monitor-tick SMART 02h parity
   stdout.write(JSON.stringify({ kind: 'chunk', offset: 0, len: 4 * 1024 * 1024, latencyUs: 2000, error: null, contentClass: 'zeros', zeroBlocks: 1024, ffBlocks: 0, dataBlocks: 0, mismatchBlocks: 0, mismatchOffsets: [], badSectors: [], reread1Us: null, reread2Us: null, sha256: h1 }) + '\n');
   stdout.write(JSON.stringify({ kind: 'chunk', offset: 4 * 1024 * 1024, len: 4 * 1024 * 1024, latencyUs: 200000, error: null, contentClass: 'data', zeroBlocks: 0, ffBlocks: 0, dataBlocks: 1024, mismatchBlocks: 0, mismatchOffsets: [], badSectors: [], reread1Us: 160000, reread2Us: 170000, sha256: h2 }) + '\n');
   stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, data: { directIo: true, engine: 'io_uring', stopped: false, stopReason: null } }) + '\n');
-  child.emit('exit', 0);
+  child.emit('close', 0);
   const scanRes = await p;
   assert.equal(scanRes.ok, true);
   assert.equal(scanRes.directIo, true);

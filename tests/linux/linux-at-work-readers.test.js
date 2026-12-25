@@ -138,7 +138,7 @@ test('a scan stops when a job takes its disk while it runs', async () => {
     let looks = 0;
     const watch = watchAtWork({ path: image }, () => (++looks > 1 ? AT_WORK_TEXT : null), { everyMs: 0 });
     // A scanner that goes on until it is ended.
-    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => child.emit('exit', 0) });
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => child.emit('close', 0) });
     const r = await runLinuxScan(image, { chunkMiB: 1, shouldStop: watch.shouldStop, nativeSpawn: () => child });
     assert.equal(r.Stopped, true);
     assert.equal(watch.why, AT_WORK_TEXT);

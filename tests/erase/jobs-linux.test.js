@@ -187,7 +187,7 @@ test('a stop during the capacity check keeps the write failure in the result tex
 test('the native scan engine is ended mid-scan when a stop is asked for', async () => {
   const { runLinuxScanDirect } = await import('../../src/linux/linux-scan.js'), { EventEmitter } = await import('node:events'), { PassThrough } = await import('node:stream');
   const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), killed: false });
-  child.kill = () => { child.killed = true; setImmediate(() => child.emit('exit')); };
+  child.kill = () => { child.killed = true; setImmediate(() => child.emit('close')); };
   let stop = false; setTimeout(() => { stop = true; }, 20);
   const r = await runLinuxScanDirect(child, { size: 8 << 20, sector: 512 }, { shouldStop: () => stop, hash: false });
   assert.equal(child.killed, true); assert.equal(r.Stopped, true); assert.equal(r.StopReason, null);

@@ -24,7 +24,7 @@ export function targetInfo(target) {
     return { device: true, size: sectors * 512, sector };
   }
   const st = statSync(target); if (!st.isFile()) throw new RangeError('target: a whole-disk device or an image file');
-  return { device: false, size: st.size - (st.size % 4096), sector: 4096 };
+  return { device: false, size: st.size - (st.size % 4096), sector: 4096, leftOut: st.size % 4096 };
 }
 
 if (!isMainThread && workerData?.flashEraserScan) {
@@ -47,15 +47,17 @@ if (!isMainThread && workerData?.flashEraserScan) {
       if (w.reread && ok && ms > 150) { const tmp = Buffer.alloc(n); let a = process.hrtime.bigint(); try { read(at, n, tmp); } catch { /* counted once */ } r1 = Number(process.hrtime.bigint() - a) / 1e6; a = process.hrtime.bigint(); try { read(at, n, tmp); } catch { /* counted once */ } r2 = Number(process.hrtime.bigint() - a) / 1e6; }
       let zc = 0, fc = 0, dc = 0, mm = 0; const mmList = [], cellBits = new Map(), cellMm = new Map();
       for (let blk = 0; blk < n / 4096; blk++) {
+        // The last block of a disk whose size is no multiple of 4096 is shorter.
+        const bl = Math.min(4096, n - blk * 4096), bw = bl / 8;
         let z = true, f = true; const w0 = blk * 512, bc = cellOf(rel + blk * 4096);
-        for (let q = 0; q < 512 && (z || f); q++) { const v = words[w0 + q]; if (v !== 0n) z = false; if (v !== ONES) f = false; }
+        for (let q = 0; q < bw && (z || f); q++) { const v = words[w0 + q]; if (v !== 0n) z = false; if (v !== ONES) f = false; }
         if (z) zc++; else if (f) fc++; else dc++;
         cellBits.set(bc, (cellBits.get(bc) ?? 0) | (z ? 1 : f ? 2 : 4));
         if (!w.expect) continue;
         let match;
         if (w.expect === 1) match = z; else if (w.expect === 2) match = f;
-        else if (w.expect === 3) { match = true; const bo = at + blk * 4096, pl = w.pattern.length; for (let q = 0; q < 4096; q++) if (buf[blk * 4096 + q] !== w.pattern[(bo + q) % pl]) { match = false; break; } }
-        else { match = true; fillStream(w.seed, at / 4096 + blk, expected); for (let q = 0; q < 1024; q++) if (u32[blk * 1024 + q] !== expected[q]) { match = false; break; } }
+        else if (w.expect === 3) { match = true; const bo = at + blk * 4096, pl = w.pattern.length; for (let q = 0; q < bl; q++) if (buf[blk * 4096 + q] !== w.pattern[(bo + q) % pl]) { match = false; break; } }
+        else { match = true; fillStream(w.seed, at / 4096 + blk, expected); for (let q = 0; q < bl / 4; q++) if (u32[blk * 1024 + q] !== expected[q]) { match = false; break; } }
         if (!match) { mm++; if (mmList.length < 50) mmList.push(at + blk * 4096); cellMm.set(bc, (cellMm.get(bc) ?? 0) + 1); }
       }
       const hash = w.hash ? createHash('sha256').update(buf.subarray(0, n)).digest() : null;
@@ -101,19 +103,19 @@ export function runLinuxScanDirect(child, info, { offset = 0, length = null, chu
   const len = (length ?? info.size - offset) - ((length ?? info.size - offset) % info.sector);
   const nChunks = Math.ceil(len / chunk), count = samples > 0 && samples < nChunks ? samples : nChunks, sampled = samples > 0 && samples < nChunks;
   if (sampled) hash = false;
-  const res = { ok: false, target: info.device ? `device ${info.path || ''}`.trim() : 'file', expect, readOnly: true, directIo: true, size: info.size, sector: info.sector, offset, length: len, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
+  const res = { ok: false, target: info.device ? `device ${info.path || ''}`.trim() : 'file', expect, readOnly: true, directIo: true, size: info.size, sector: info.sector, offset, length: len, LeftOut: length == null ? info.leftOut ?? 0 : 0, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
     Sha256: null, Stopped: false, Sampled: sampled, Threads: threads, ChunksRead: 0, ChunksPlanned: count, PersistentSlow: 0, Rereads: [], fingerprintScheme: 'sha256-chunk-region-top', chunk,
     UnreadableChunks: 0, FirstUnreadable: -1, StopReason: null, CellLatency: new Array(cells).fill(-1), CellBad: new Array(cells).fill(0), CellMismatch: new Array(cells).fill(0), CellContent: new Array(cells).fill(0), Buckets: [0, 0, 0, 0, 0, 0], BadSectors: [], FirstMismatches: [], RegionHashes: [], Throughput: [], Slowest: [], platform: 'linux' };
-  const chunkHashes = hash ? new Array(nChunks) : null, slow = [];
+  const chunkHashes = hash ? new Array(nChunks).fill(null) : null, slow = [];
   const plannedBytes = sampled ? Math.min(len, count * chunk) : len, cellOf = (rel) => Math.min(cells - 1, Math.floor((rel * cells) / len));
-  const t0 = Date.now(); let lastT = t0, lastBytes = 0, lastPos = offset, failure = null, buf = '';
+  const t0 = Date.now(); let lastT = t0, lastBytes = 0, lastPos = offset, failure = null, buf = '', ended = false, asked = false;
   const progress = (final) => {
     const L = { phase: final ? 'done' : 'scan', verified: res.BytesRead, of: plannedBytes, bad: res.UnreadableSectors, mismatch: res.MismatchBlocks, mbps: res.Throughput.at(-1)?.[1] ?? 0, zero: res.ZeroBlocks, ff: res.FfBlocks, data: res.DataBlocks, persistentSlow: res.PersistentSlow, buckets: res.Buckets, lat: res.CellLatency, cbad: res.CellBad, cmm: res.CellMismatch, ct: res.CellContent, tp: res.Throughput };
     report(res, progressPath, onProgress, L);
   };
   const tick = setInterval(() => {
     const now = Date.now(); res.Throughput.push([lastPos, Math.round(((res.BytesRead - lastBytes) / 1e6 / ((now - lastT) / 1000)) * 10) / 10]); lastT = now; lastBytes = res.BytesRead;
-    if (((stopPath && existsSync(stopPath)) || shouldStop?.()) && !res.Stopped) { res.Stopped = true; try { child.kill(); } catch { } }
+    if (((stopPath && existsSync(stopPath)) || shouldStop?.()) && !asked) { asked = res.Stopped = true; try { child.kill(); } catch { } }
     progress(false);
   }, 1000);
   return new Promise((resolve) => {
@@ -144,6 +146,7 @@ export function runLinuxScanDirect(child, info, { offset = 0, length = null, chu
           if (msg.reread1Us != null) { const r1 = msg.reread1Us / 1000, r2 = (msg.reread2Us ?? msg.reread1Us) / 1000; res.Rereads.push([msg.offset, ms, r1, r2]); if (Math.min(r1, r2) > 150) res.PersistentSlow++; }
           if (msg.offset + msg.len > lastPos) lastPos = msg.offset + msg.len;
         } else if (msg.schemaVersion === 1) {
+          ended = true;
           if (!msg.ok) failure = msg.error || 'scan-direct failed';
           else if (msg.data) {
             res.directIo = Boolean(msg.data.directIo);
@@ -155,8 +158,13 @@ export function runLinuxScanDirect(child, info, { offset = 0, length = null, chu
       }
     });
     child.on('error', (e) => { failure = failure ?? e.message; });
-    child.on('exit', () => {
+    // 'close', not 'exit': only then has everything the helper printed been read.
+    child.on('close', () => {
       clearInterval(tick); res.Seconds = (Date.now() - t0) / 1000;
+      if (!failure && !asked && !res.StopReason) {
+        if (!ended) failure = 'the scan helper ended without a result';
+        else if (res.Stopped || res.ChunksRead !== count) failure = `the scan helper ended early: ${res.ChunksRead} of ${count} chunks read`;
+      }
       if (failure) res.error = failure;
       if (hash && !res.Stopped && !failure && chunkHashes.every(Boolean)) {
         const per = regionSize / chunk, top = createHash('sha256');
@@ -185,7 +193,7 @@ export async function runLinuxScan(target, opts = {}) {
     if ((stopPath && existsSync(stopPath)) || shouldStop?.()) {
       const len = (length ?? info.size - offset) - ((length ?? info.size - offset) % info.sector);
       const nChunks = Math.ceil(len / chunk), count = samples > 0 && samples < nChunks ? samples : nChunks, sampled = samples > 0 && samples < nChunks;
-      return { ok: true, target: info.device ? `device ${target}` : 'file', expect, readOnly: true, directIo: true, size: info.size, sector: info.sector, offset, length: len, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
+      return { ok: true, target: info.device ? `device ${target}` : 'file', expect, readOnly: true, directIo: true, size: info.size, sector: info.sector, offset, length: len, LeftOut: length == null ? info.leftOut ?? 0 : 0, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
         Sha256: null, Stopped: true, Sampled: sampled, Threads: threads, ChunksRead: 0, ChunksPlanned: count, PersistentSlow: 0, Rereads: [], fingerprintScheme: 'sha256-chunk-region-top', chunk,
         UnreadableChunks: 0, FirstUnreadable: -1, StopReason: null, CellLatency: new Array(cells).fill(-1), CellBad: new Array(cells).fill(0), CellMismatch: new Array(cells).fill(0), CellContent: new Array(cells).fill(0), Buckets: [0, 0, 0, 0, 0, 0], BadSectors: [], FirstMismatches: [], RegionHashes: [], Throughput: [], Slowest: [], platform: 'linux' };
     }
@@ -195,10 +203,10 @@ export async function runLinuxScan(target, opts = {}) {
   const len = (length ?? info.size - offset) - ((length ?? info.size - offset) % info.sector);
   const nChunks = Math.ceil(len / chunk); let indices = null, count = nChunks, sampled = false;
   if (samples > 0 && samples < nChunks) { indices = Array.from({ length: samples }, (_, i) => (samples === 1 ? 0 : Math.round((i * (nChunks - 1)) / (samples - 1)))); count = samples; sampled = true; hash = false; }
-  const res = { ok: false, target: info.device ? `device ${target}` : 'file', expect, readOnly: true, size: info.size, sector: info.sector, offset, length: len, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
+  const res = { ok: false, target: info.device ? `device ${target}` : 'file', expect, readOnly: true, size: info.size, sector: info.sector, offset, length: len, LeftOut: length == null ? info.leftOut ?? 0 : 0, BytesRead: 0, Seconds: 0, ZeroBlocks: 0, FfBlocks: 0, DataBlocks: 0, MismatchBlocks: 0, UnreadableSectors: 0,
     Sha256: null, Stopped: false, Sampled: sampled, Threads: threads, ChunksRead: 0, ChunksPlanned: count, PersistentSlow: 0, Rereads: [], fingerprintScheme: 'sha256-chunk-region-top', chunk,
     UnreadableChunks: 0, FirstUnreadable: -1, StopReason: null, CellLatency: new Array(cells).fill(-1), CellBad: new Array(cells).fill(0), CellMismatch: new Array(cells).fill(0), CellContent: new Array(cells).fill(0), Buckets: [0, 0, 0, 0, 0, 0], BadSectors: [], FirstMismatches: [], RegionHashes: [], Throughput: [], Slowest: [], platform: 'linux' };
-  const chunkHashes = hash ? new Array(nChunks) : null, slow = [];
+  const chunkHashes = hash ? new Array(nChunks).fill(null) : null, slow = [];
   const counter = new SharedArrayBuffer(8), stopBuf = new SharedArrayBuffer(4), stop = new Int32Array(stopBuf);
   const plannedBytes = sampled ? Math.min(len, count * chunk) : len, cellOf = (rel) => Math.min(cells - 1, Math.floor((rel * cells) / len));
   const t0 = Date.now(); let lastT = t0, lastBytes = 0, lastPos = offset, failure = null;
@@ -218,6 +226,7 @@ export async function runLinuxScan(target, opts = {}) {
     }, 1000);
     const finish = () => {
       clearInterval(tick); res.Seconds = (Date.now() - t0) / 1000;
+      if (!failure && !res.Stopped && res.ChunksRead !== count) failure = `the scan ended early: ${res.ChunksRead} of ${count} chunks read`;
       if (failure) res.error = failure;
       if (hash && !res.Stopped && !failure) {
         const per = regionSize / chunk, top = createHash('sha256');

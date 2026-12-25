@@ -407,6 +407,7 @@ export async function readSamples(state, nvme) {
   const out = [];
   for (const lba of sampleLbas(totalBlocks(state))) {
     const raw = await nvme(readArgs(state, lba));
+    if (!Buffer.isBuffer(raw) || raw.length < size) throw new Error(`short read at LBA ${lba} (${raw?.length ?? 0} of ${size} bytes)`);
     // nvme-cli prints a status line after the data on stdout; keep the first block.
     out.push({ lba, data: raw.subarray(0, size) });
   }
@@ -418,8 +419,8 @@ export const erasedByte = deallocatedReads => deallocatedReads === 'zeroes' ? 0 
 
 export function judge(serial, samples, expected = 0) {
   return samples.map(({ lba, data }) => {
-    const m = marker(serial, lba, data.length);
-    return { lba, zero: data.every(b => b === 0), mbrSignature: data.length >= 512 && data[510] === 0x55 && data[511] === 0xaa, erasedPattern: expected == null ? null : data.every(b => b === expected), marker: data.equals(m), first16: data.subarray(0, 16).toString('hex') };
+    const m = marker(serial, lba, data.length), all = (byte) => data.length > 0 && data.every(b => b === byte);
+    return { lba, zero: all(0), mbrSignature: data.length >= 512 && data[510] === 0x55 && data[511] === 0xaa, erasedPattern: expected == null ? null : all(expected), marker: data.length > 0 && data.equals(m), first16: data.subarray(0, 16).toString('hex') };
   });
 }
 
@@ -445,6 +446,7 @@ export function partitionTableOnDisk(samples, lastLba) {
 }
 
 export function verdict(samples, partitions, expected) {
+  if (!samples.length) return 'not checked: no block was read';
   if (samples.some(s => s.marker)) return 'fail: marker still present';
   if (partitions.length) return `check: markers gone but a partition table remains (${partitions.join(', ')})`;
   if (expected == null) return 'changed: markers gone, partitions gone; drive does not report what erased blocks read as';
@@ -508,7 +510,7 @@ async function oneStep(action, serial, { execute = false, expected: target = nul
     const read = await readSamples(state, nvme);
     // After an overwrite the drive may also have deallocated every block: all samples then read as its deallocated
     // byte. One pattern for all of them; a mix of the two is not a pass.
-    const expectedByte = m.sanact === 3 && deallocated != null && read.every(s => s.data.every(b => b === deallocated)) ? deallocated : expected;
+    const expectedByte = m.sanact === 3 && deallocated != null && read.length > 0 && read.every(s => s.data.every(b => b === deallocated)) ? deallocated : expected;
     const samples = judge(state.id.serial, read, expectedByte);
     const partitions = partitionTableOnDisk(samples, totalBlocks(state) - 1);
     const kernelPartitions = (state.device.volumes || []).filter(v => v.type === 'part').map(v => v.path);
@@ -537,7 +539,7 @@ async function oneStep(action, serial, { execute = false, expected: target = nul
     } catch (e) { return { ...base, sent: true, written, error: errText(e) }; }
     const flushed = await flush();
     const check = judge(state.id.serial, await readSamples(state, nvme), expected);
-    return { ...base, sent: true, written, flush: flushed, readBack: check, result: check.filter(s => base.markers.includes(s.lba)).every(s => s.marker) ? 'markers in place' : 'markers NOT all read back' };
+    return { ...base, sent: true, written, flush: flushed, readBack: check, result: base.markers.length > 0 && check.filter(s => base.markers.includes(s.lba) && s.marker).length === base.markers.length ? 'markers in place' : 'markers NOT all read back' };
   }
 
   // erase
@@ -659,11 +661,11 @@ async function eraseMarked(serial, methodId, { expected: target = null, onLive =
   const notRead = (reason) => ({ ...o, verify: { passed: false, error: reason }, error: reason, result: `${done}, but it was not verified: ${reason}` });
   let v;
   try { v = await call('verify'); } catch (e) { return notRead(errText(e)); }
-  if (!v.samples) return notRead(v.result);
+  if (!v.samples?.length) return notRead(v.result);
   const bytes = v.format.lbaBytes;
   const expected = v.expectedByte;
   const list = v.samples.map((s) => `${markers.includes(s.lba) ? 'm' : 's'}:${s.lba * bytes}:${(markers.includes(s.lba) || expected == null ? !s.marker : s.erasedPattern) ? 1 : 0}`).join(' ');
-  live('checks', { list, patternRequired: expected != null });
+  live('checks', { list, patternRequired: expected != null, expect: expected === 0 ? 'zeros' : expected === 0xff ? 'ones' : 'any' });
   const passed = v.result === 'pass';
   o.verify = { passed, markersLeft: v.samples.filter((s) => s.marker).length, signatures: v.partitions, samples: v.samples.length, samplesOff: v.samples.filter((s) => s.erasedPattern === false).length,
     expect: expected === 0 ? 'zeros' : expected === 0xff ? 'ones' : 'any', ...(passed ? {} : { error: v.result }) };

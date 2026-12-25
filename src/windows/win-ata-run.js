@@ -75,7 +75,7 @@ function withWindowsErrors(report, errors) {
   const text = `${said}${rejected ? ` ${WINDOWS_NOTE}` : ''}${report.passwordMayBeSet ? ` ${HELD_TEXT}` : ''}`;
   report.windowsErrors = errors;
   report.warnings.push(text);
-  if (report.ok) return report;
+  if (report.ok || report.readBackGap != null) return report;
   report.error = report.error ? `${report.error} ${text}` : `${report.result} ${text}`;
   report.result = report.result ? `${report.result} ${text}` : text;
   if (rejected) report.nextActions = report.nextActions.filter((a) => !['run-again', 'sanitize-again', 'erase-again'].includes(a));
@@ -163,7 +163,7 @@ export async function runAta({ action = 'erase', device = null, method = null, e
       // The helper's check on its own handle held a command back: say why.
       const why = [...new Set(made.refusals)].join(' ');
       report.warnings.push(why);
-      if (!report.ok) report.error = `${report.error ?? report.result} ${why}`;
+      if (!report.ok && report.readBackGap == null) report.error = `${report.error ?? report.result} ${why}`;
     }
     return withWindowsErrors(Object.assign(report, {
       dryRun: false, disk: Number(number[1]), command: report.method, firmware: drive.firmware ?? null, stopped: null,

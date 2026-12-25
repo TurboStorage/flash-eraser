@@ -10,6 +10,7 @@ import { tcgEraseSupport, baseComId } from '../tcg/tcg-erase.js';
 import { busFamily, ATA_METHODS, SCSI_METHODS, ataSupport, ataSecurityState, WINDOWS_METHOD_NOTES, ataAssurance, eraseTimeText, hiddenAreaWarning } from '../ata/ata.js';
 import { translatedFormatSupport, TRANSLATED_FORMAT_METHODS, STORNVME_BRANCH, analysedStornvme } from '../windows/windows-erase-transports.js';
 import { unitsText } from '../scsi/scsi-sanitize-flow.js';
+import { toolCommand } from '../server/tool-command.js';
 
 export const PLAN_VERSION = 1;
 // Only the exact routes recorded as verified in docs/HARDWARE-VALIDATION.md. Every other route is selectable all the same,
@@ -253,7 +254,7 @@ export function planErase({ platform, osBuild = null, device, identifyController
     if (platform === 'win32' && method.kind === 'tcg') {
       const disk = /^\\\\\.\\PhysicalDrive(\d+)$/.exec(device.path || '');
       if (!disk) blockers.push('Windows disk number not reported.');
-      command = disk ? `node tools/tcg-erase-win.mjs --disk ${disk[1]} --flow ${method.flow} (SECURITY PROTOCOL OUT/IN 01h, ComID ${baseComId(tcg?.discovery) ?? '?'}; StartSession, Revert Admin SP)` : null;
+      command = disk ? `${toolCommand('tcg-erase-win.mjs')} --disk ${disk[1]} --flow ${method.flow} (SECURITY PROTOCOL OUT/IN 01h, ComID ${baseComId(tcg?.discovery) ?? '?'}; StartSession, Revert Admin SP)` : null;
       scope = 'whole drive (all locking ranges and namespaces)';
       warnings.push('Before the command, every volume is locked, dismounted, and the disk is taken offline until reboot.');
       // A Revert acts on the whole drive (Opal 2.30 5.1.2.2) but only this disk goes offline. The
@@ -261,7 +262,7 @@ export function planErase({ platform, osBuild = null, device, identifyController
       if (identifyController && !(identifyController.namespaces === 1)) blockers.push(`TCG Revert erases every namespace; only this disk would be offline. The controller supports ${identifyController.namespaces ?? 'an unreported number of'} namespaces (NN), and the namespace lists are not read at plan time.`);
     } else if (platform === 'linux' && method.kind === 'tcg') {
       const use = linuxInUse(device);
-      blockers.push(...use.blockers); warnings.push(...use.warnings, 'Requires root (sudo node). Runs through nvme security-send/recv. Every namespace on the controller must be unmounted and unheld; the 3 test blocks are saved and written first, then the tool holds an exclusive open on every namespace while the Revert runs.');
+      blockers.push(...use.blockers); warnings.push(...use.warnings, 'Requires root (start with: sudo sh start-linux.sh --allow-erase). Runs through nvme security-send/recv. Every namespace on the controller must be unmounted and unheld; the 3 test blocks are saved and written first, then the tool holds an exclusive open on every namespace while the Revert runs.');
       // The test blocks are written before the hold: a namespace the root probe found busy refuses
       // here, before any write (the same rule as the Format/Sanitize rows below).
       if (exclusive?.exclusive === false) blockers.push(`Exclusive open refused: ${exclusive.reason}.`);
@@ -270,7 +271,7 @@ export function planErase({ platform, osBuild = null, device, identifyController
       if (nvmeCli == null) warnings.push('nvme-cli version not checked here; the TCG erase reads it as root and refuses below 2.0.');
       else if (!Number.isInteger(nvmeCli.major)) blockers.push(`nvme-cli version not read${nvmeCli.error ? ` (${nvmeCli.error})` : ''}; the test-block writes rely on nvme-cli 2.0 or later opening the namespace exclusively.`);
       else if (nvmeCli.major < 2) blockers.push(`nvme-cli ${nvmeCli.version ?? nvmeCli.major} does not open the namespace exclusively for writes (added in 2.0); the test blocks could be written to a namespace in use. Update nvme-cli.`);
-      command = device.serial ? `node tools/tcg-erase.mjs --serial ${shQuote(device.serial)} --flow ${method.flow} (nvme security-send/recv, protocol 01h, ComID ${baseComId(tcg?.discovery) ?? '?'})` : null;
+      command = device.serial ? `${toolCommand('tcg-erase.mjs')} --serial ${shQuote(device.serial)} --flow ${method.flow} (nvme security-send/recv, protocol 01h, ComID ${baseComId(tcg?.discovery) ?? '?'})` : null;
       if (!device.serial) blockers.push('The disk reports no serial; the Linux TCG erase finds drives by serial.');
       scope = 'whole drive (all locking ranges and namespaces)';
     } else if (platform === 'win32' && method.kind === 'overwrite') {
@@ -279,21 +280,21 @@ export function planErase({ platform, osBuild = null, device, identifyController
       const disk = /^\\\\\.\\PhysicalDrive(\d+)$/.exec(device.path || '');
       if (!disk) blockers.push('Windows disk number not reported.');
       warnings.push(device.offline === true ? 'Disk is already offline.' : 'Before the command, every volume is locked (refused if any program has files open), dismounted, and the disk is taken offline until reboot.');
-      command = disk ? `node tools/overwrite-win.mjs --disk ${disk[1]}` : null;
+      command = disk ? `${toolCommand('overwrite-win.mjs')} --disk ${disk[1]}` : null;
       scope = 'whole disk (every logical block)';
     } else if (platform === 'linux' && method.kind === 'winformat') {
       blockers.push('Windows-only route; on Linux use NVMe secure erase: user data.');
     } else if (platform === 'linux' && method.kind === 'overwrite') {
       const use = linuxInUse(device);
-      blockers.push(...use.blockers); warnings.push(...use.warnings, 'Requires root (sudo node); the device is claimed exclusively (O_EXCL) for the whole run.');
-      command = device.serial ? `sudo node tools/overwrite-linux.mjs --serial ${shQuote(device.serial)}` : null;
+      blockers.push(...use.blockers); warnings.push(...use.warnings, 'Requires root (start with: sudo sh start-linux.sh --allow-erase); the device is claimed exclusively (O_EXCL) for the whole run.');
+      command = device.serial ? `${toolCommand('overwrite-linux.mjs', { root: true })} --serial ${shQuote(device.serial)}` : null;
       if (!device.serial) blockers.push('The disk reports no serial; the Linux overwrite finds drives by serial.');
       scope = 'whole disk (every logical block)';
     } else if (platform === 'win32') {
       if (device.clustered === true) blockers.push('Disk is a cluster disk; remove it from the cluster first.');
       if (device.poolMember === true) blockers.push('Disk is a Storage Spaces pool member; remove it from the pool first.');
       const vols = (device.volumes || []).filter(v => (v.mountpoints || []).some(m => /^\\\\\?\\Volume\{/.test(m)));
-      warnings.push(device.offline === true ? 'Disk is already offline.' : `Before the command, ${vols.length} volume(s) are locked (refused if any program has files open), dismounted, and the disk is taken offline until reboot. Check now without changing anything: node tools/prep-disk.mjs --disk N --action check --execute --confirm-serial <serial> (administrator).`);
+      warnings.push(device.offline === true ? 'Disk is already offline.' : `Before the command, ${vols.length} volume(s) are locked (refused if any program has files open), dismounted, and the disk is taken offline until reboot. Check now without changing anything: ${toolCommand('prep-disk.mjs')} --disk N --action check --execute --confirm-serial <serial> (administrator).`);
       const disk = /^\\\\\.\\PhysicalDrive(\d+)$/.exec(device.path || '');
       const target = disk ? `\\\\.\\PhysicalDrive${disk[1]}` : '(unknown disk)';
       if (!disk) blockers.push('Windows disk number not reported.');

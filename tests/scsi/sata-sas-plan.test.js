@@ -157,7 +157,12 @@ test('SAS claims: verified only with a passed read-back, Purge only with the end
   assert.equal(routeOf(method), 'scsi-sanitize');
   assert.deepEqual([claim(done).outcome, claim(done).methodClass], ['logical-verified', 'Purge']);
   assert.equal(claim(done, { assurance: null }).methodClass, null);
-  assert.match(claim({ ...done, verify: { ...verify, notReturned: 7 } }).evidence.join(' '), /returned no data for 7/);
+  const some = claim({ ...done, ok: false, verify: { ...verify, passed: false, samples: 12, samplesPlanned: 19, samplesNoData: 7, notReturned: 9 } });
+  assert.deepEqual([some.outcome, some.tone, some.methodClass], ['partly-checked', 'warn', null]); assert.match(some.evidence.join(' '), /partly checked: 12 of 19 samples read as erased, 7 returned no data/);
+  assert.equal(claim({ ...done, ok: false, error: 'the end was not observed', sanitize: { final: { completedOk: null, failed: false, endObserved: false } }, verify: { ...verify, passed: false, samples: 12, samplesPlanned: 19, samplesNoData: 7, notReturned: 9 } }).outcome, 'unknown', 'an end nobody saw stays unknown');
+  const none = claim({ ...done, ok: false, verify: { ...verify, passed: false, samples: 0, samplesPlanned: 19, samplesNoData: 19, notReturned: 25 } });
+  assert.deepEqual([none.outcome, none.tone, none.methodClass], ['not-checked', 'warn', null]); assert.match(none.evidence.join(' '), /not checked: none of the 19 samples/);
+  assert.equal(claim({ ...done, ok: false, verify: { ...verify, passed: false, markersLeft: 1, samples: 12, samplesPlanned: 19, samplesNoData: 7, notReturned: 9 } }).outcome, 'failed', 'a test block that is still there is a failure');
   assert.equal(claim({ ...done, verify: undefined }).outcome, 'completed-unverified');
   assert.equal(claim({ ...done, verify: undefined }).methodClass, null);
   assert.equal(claim({ ...done, ok: false, verify: { ...verify, passed: false, markersLeft: 1 } }).outcome, 'failed');

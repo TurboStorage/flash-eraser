@@ -184,7 +184,7 @@ const ALLOWED = [
   { file: /^win-overwrite\.js$/, text: 'last pass verified (', why: 'executor message for its own read-back result; the certificate prints it as the executor message, the claim comes from assurance.js' },
   { file: /^tools\/overwrite-win\.mjs$/, text: 'one pass, per-run pattern, verified', why: 'CLI preview label of the overwrite route' },
   { file: /^erase-ui\.js$/, text: 'PURGE', why: 'planner method category badge on a route before any erase (intended level, not a result)' },
-  { file: /^index\.html$/, text: 'PURGE: the drive itself removes all user data', why: 'erase panel heading: explains the planner categories shown on routes before any erase' },
+  { file: /^index\.html$/, text: 'PURGE: the drive is told to remove all user data itself', why: 'erase panel heading: explains the planner categories shown on routes before any erase' },
 ];
 function allowedHit(list, file, lit, at, len) {
   return list.some((a) => {

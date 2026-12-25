@@ -38,6 +38,7 @@ import { SANITIZE_ACTIONS, decodeInquiry, decodeReadCapacity16, decodeSupport, d
 import { STATUS, readOutcome, sanitizeState, sendOutcome } from './scsi-sense.js';
 import { KEEP_POWERED, PARTITIONS_UNREAD, progressWatch } from '../erase/erase-notes.js';
 import { experimentalNotice } from '../erase/experimental.js';
+import { BACKUP_GPT, CHECK_AGAIN, GAP_WHY, gapText, readBackGap, readBackPassed } from '../erase/read-back.js';
 
 export const EXPERIMENTAL = experimentalNotice('sas');
 export const METHODS = Object.freeze({
@@ -333,6 +334,7 @@ async function writeMarkers(ctx, capacity) {
   const at = [2048, Math.floor(blocks / 2), blocks - 2048].map((lba) => { while (taken.has(lba)) lba++; return lba; });
   const originals = [];
   const samples = [];
+  let samplesUnread = 0;
   try {
     for (const lba of at) originals.push({ lba, data: (await mustRead(ctx, lba, blockLength)).toString('base64') });
   } catch (e) { return skip(`${message(e)} (logical block length ${blockLength} bytes)`); }
@@ -342,9 +344,10 @@ async function writeMarkers(ctx, capacity) {
     if (seen.has(lba)) continue;
     seen.add(lba);
     const r = await readData(ctx, lba, 1, blockLength);
+    if (r.kind !== 'data') samplesUnread++;
     if (r.kind === 'data' && r.data.some((x) => x !== r.data[0])) samples.push({ lba, sha: sha(r.data) });
   }
-  Object.assign(ctx.record, { markers: at, originals, samples, blocks, blockLength, protection: capacity.protection, markersWritten: true });
+  Object.assign(ctx.record, { markers: at, originals, samples, samplesUnread, blocks, blockLength, protection: capacity.protection, markersWritten: true });
   await persist(ctx);
   for (const lba of at) {
     const marker = markerBlock(ctx.record.jobId, lba, blockLength);
@@ -393,8 +396,8 @@ async function restoreIfNoErase(ctx) {
 // null when no test blocks were written: there is then nothing this run can compare with.
 async function readBack(ctx, expect) {
   const r = ctx.record;
-  if (!r.markersWritten) return null;
-  const v = { expect, markersLeft: 0, signatures: [], samples: 0, samplesOff: 0, dataSamples: 0, dataSurvived: 0, notReturned: 0, error: null };
+  if (!r.markersWritten || !r.markers?.length) return null;
+  const v = { expect, markersLeft: 0, signatures: [], samples: 0, samplesOff: 0, dataSamples: 0, dataSurvived: 0, dataUnread: r.samplesUnread ?? 0, notReturned: 0, samplesPlanned: 0, samplesNoData: 0, error: null };
   const prefix = Buffer.from(`${MARKER_PREFIX} ${r.jobId}`.slice(0, r.blockLength), 'ascii');
   const read = async (lba) => {
     const got = await readData(ctx, lba, 1, r.blockLength, r.protection > 0);
@@ -403,6 +406,9 @@ async function readBack(ctx, expect) {
     if (got.kind === 'no-data') v.notReturned++;
     return got.data;
   };
+  const lbas = [...r.markers];
+  for (let i = 0; i < VERIFY_SAMPLES; i++) lbas.push(randomBytes(6).readUIntBE(0, 6) % r.blocks);
+  v.samplesPlanned = lbas.length;
   try {
     const id = await readIdentity(ctx);
     if (!id.read) throw new Error(id.why);
@@ -410,12 +416,12 @@ async function readBack(ctx, expect) {
     const first = await read(0);
     if (first && first[510] === 0x55 && first[511] === 0xaa) v.signatures.push('MBR 55AA');
     if ((await read(1))?.toString('latin1', 0, 8) === 'EFI PART') v.signatures.push('GPT header at LBA 1');
-    const lbas = [...r.markers];
-    for (let i = 0; i < VERIFY_SAMPLES; i++) lbas.push(randomBytes(6).readUIntBE(0, 6) % r.blocks);
+    if ((await read(r.blocks - 1))?.toString('latin1', 0, 8) === 'EFI PART') v.signatures.push(BACKUP_GPT);
     for (const lba of lbas) {
       const b = await read(lba);
+      if (!b) { v.samplesNoData++; continue; }
       v.samples++;
-      if (b && ((expect === 'zeros' && b.some((x) => x !== 0)) || b.includes(prefix))) v.samplesOff++;
+      if (((expect === 'zeros' && b.some((x) => x !== 0)) || b.includes(prefix))) v.samplesOff++;
     }
     for (const s of r.samples) {
       const b = await read(s.lba);
@@ -423,7 +429,7 @@ async function readBack(ctx, expect) {
       if (b && sha(b) === s.sha) v.dataSurvived++;
     }
   } catch (e) { v.error = message(e); }
-  v.passed = !v.error && v.markersLeft === 0 && v.signatures.length === 0 && v.samplesOff === 0 && v.dataSurvived === 0;
+  v.passed = readBackPassed(v, lbas.length) && v.notReturned === 0;
   return v;
 }
 
@@ -445,8 +451,9 @@ async function finish(ctx, { online = false, concluded = false } = {}) {
   const r = ctx.report;
   const record = ctx.record;
   if (online) await goOnline(ctx);
-  // Saved blocks are deleted only for an erase known to have succeeded.
-  const passed = r.ok;
+  // Saved blocks are deleted only for an erase known to have succeeded. The drive reported that also where it returned
+  // no data for some of the reads.
+  const passed = r.ok || r.readBackGap != null;
   if (record) {
     if (concluded) {
       if (passed && record.originals) {
@@ -472,7 +479,7 @@ async function finish(ctx, { online = false, concluded = false } = {}) {
       }
       if (passed && record.someUnits) ctx.report.warnings = ctx.report.warnings.filter((w) => w !== OTHER_UNITS);
       if (passed && record.someUnits) ctx.warn('The drive states that this sanitize reaches some of its other logical units but not all. Which of them were erased is not known, so their saved blocks and jobs are kept.');
-      record.concluded = { online, ok: r.ok, sent: r.sent, commandState: r.commandState, error: r.error, result: r.result, nextActions: r.nextActions, instructions: r.instructions, verify: r.verify ?? null, ...(r.sanitize?.final?.endObserved === false ? { sanitize: r.sanitize } : {}) };
+      record.concluded = { online, ok: r.ok, sent: r.sent, commandState: r.commandState, error: r.error, result: r.result, nextActions: r.nextActions, instructions: r.instructions, verify: r.verify ?? null, readBackGap: r.readBackGap ?? null, ...(r.sanitize?.final?.endObserved === false ? { sanitize: r.sanitize } : {}) };
       try { await persist(ctx); } catch (e) { ctx.warn(`The job record could not be updated: ${message(e)}`); }
     }
     r.jobId = record.jobId;
@@ -484,7 +491,7 @@ async function finish(ctx, { online = false, concluded = false } = {}) {
     }
   }
   await noteOffline(ctx, online);
-  if (r.ok) r.keepPowered = KEEP_POWERED;
+  if (passed) r.keepPowered = KEEP_POWERED;
   return { report: r };
 }
 
@@ -546,13 +553,20 @@ async function endCompleted(ctx, unwatched = false) {
     ctx.say(ctx.report.error, ['settle'], 'Read the status again to repeat the read-back.');
     return finish(ctx);
   }
-  ctx.report.ok = observed && (v ? v.passed : true);
-  if (v && !v.passed) ctx.report.error = observed ? 'The drive reported the sanitize complete but the read-back check failed.' : `${ended}, and the read-back check failed.`;
+  ctx.report.ok = observed && v?.passed === true;
+  const refused = readBackGap(v), gap = !observed ? null : v ? refused : 'none';
+  if (gap) ctx.report.readBackGap = gap;
+  else if (v && !v.passed && !refused) ctx.report.error = observed ? 'The drive reported the sanitize complete but the read-back check failed.' : `${ended}, and the read-back check failed.`;
   else if (!observed) ctx.report.error = 'The end of the sanitize was not observed. The read-back found no old data in the places it read, which does not show that the sanitize finished. Start a new erase to watch one to its end.';
-  const passed = v?.notReturned
-    ? 'The sanitize completed and no old data was returned. The drive returns no data at all for some blocks until they are written.'
-    : v ? 'The sanitize completed and the read-back passed.' : 'The sanitize completed. No test blocks were written before it, so the read-back was not run.';
-  ctx.say(ctx.report.ok ? passed : ctx.report.error, ctx.report.ok ? [] : ['run-again']);
+  if (gap && !v) {
+    ctx.say('The sanitize completed. Not checked: no test blocks were written before it, so there was no read-back.', [], CHECK_AGAIN);
+    return finish(ctx, { online: true, concluded: true });
+  }
+  if (gap) {
+    ctx.say(`The sanitize completed. ${gapText(v)[0].toUpperCase()}${gapText(v).slice(1)}. ${GAP_WHY}`, [], 'Nothing has to be repeated. To see every block read back, write the whole drive once, for example with an overwrite.');
+    return finish(ctx, { online: true, concluded: true });
+  }
+  ctx.say(ctx.report.ok ? 'The sanitize completed and the read-back passed.' : ctx.report.error, ctx.report.ok ? [] : ['run-again']);
   return finish(ctx, { online: true, concluded: true });
 }
 

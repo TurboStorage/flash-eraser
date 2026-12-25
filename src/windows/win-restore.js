@@ -36,6 +36,7 @@ import { SEC_CSHARP, LOCKING_PS } from './win-tcg.js';
 import { dataPath, readPlain } from '../server/app-data.js';
 import { manifestPathFor, MANIFEST_NAME, MANIFEST_FOLDER_PS, PINNED_ADD_TYPE_PS } from './win-manifest.js';
 import { runScriptFile } from './win-script-file.js';
+import { toolCommand } from '../server/tool-command.js';
 const run = promisify(execFile);
 
 export const JOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,7 +81,7 @@ export function jobRecordBlocker({ dir = dataPath('jobs'), jobId, readFile = (fi
 // What --status says about one saved-blocks job, from the current Sanitize log (decodeSanitizeStatusLog
 // shape). It reports what was read; it never calls anything safe.
 export function savedBlocksAdvice(job, sanitize, diskNumber, serial) {
-  const restore = `node tools/erase-win.mjs --disk ${diskNumber} --restore-markers ${job.jobId} --serial ${serial ? shellArg(serial, 'win32') : '<serial>'} --execute --confirm ERASE`;
+  const restore = `${toolCommand('erase-win.mjs')} --disk ${diskNumber} --restore-markers ${job.jobId} --serial ${serial ? shellArg(serial, 'win32') : '<serial>'} --execute --confirm ERASE`;
   if (String(job.method ?? '').startsWith('sanitize-')) {
     if (sanitize?.statusCode === 2) return 'A sanitize is running. Do not restore anything. Run --status again later.';
     if (!sanitize) return 'The Sanitize Status log was not read now, so whether the sanitize ran is not known. Do not restore until it is read.';

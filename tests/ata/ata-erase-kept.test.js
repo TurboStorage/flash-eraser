@@ -141,7 +141,7 @@ test('an erase that ends without a read-back still removes the saved blocks of e
   b.storage.records.set('earlier', { ...structuredClone(job), jobId: 'earlier', originals: ['earlier-1'], markersRestored: true, nonce: 'earlier-1' });
   b.storage.originals.set('earlier-1', []);
   const r = await recoverAtaDrive(b.io, { serial: SERIAL, action: 'erase-again', method: METHOD });
-  assert.equal(r.ok, true);
+  assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']);
   assert.equal(r.verify, undefined, 'fixture: a locked drive gets no read-back');
   assert.equal(b.storage.originals.has('earlier-1'), false);
 });

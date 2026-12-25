@@ -44,10 +44,11 @@ export async function runLive(execute, exe, args, opts, onLive = null) {
 }
 
 // "m:1048576:1 s:4096:0" from win-verify.js checkPs: kind (m test block, s sample, d block that held data), byte
-// offset, 1 when it reads as it should after the erase.
+// offset, 1 when it reads as it should after the erase, 0 when not, 2 for other bytes that a crypto erase may leave: [offset,
+// as it should, allowed].
 export function parseChecks(text) {
   const out = { m: [], s: [], d: [] };
-  for (const t of String(text ?? '').split(' ')) { const x = /^([msd]):(\d+):([01])$/.exec(t); if (x) out[x[1]].push([Number(x[2]), x[3] === '1']); }
+  for (const t of String(text ?? '').split(' ')) { const x = /^([msd]):(\d+):([012])$/.exec(t); if (x) out[x[1]].push([Number(x[2]), x[3] === '1', ...(x[3] === '2' ? [true] : [])]); }
   return out;
 }
 
@@ -60,7 +61,7 @@ export function liveRecorder({ size = null, estimate = null } = {}) {
     event(e) {
       // Something the user has to be told about this job, such as where its saved files are: not a step.
       if (e.data?.notice) { live.notice = String(e.data.notice); return; }
-      if (e.stage === 'checks') { live.checks = { ...parseChecks(e.data?.list), patternRequired: e.data?.patternRequired !== false }; return; }
+      if (e.stage === 'checks') { live.checks = { ...parseChecks(e.data?.list), patternRequired: e.data?.patternRequired !== false, expect: ['zeros', 'ones', 'any'].includes(e.data?.expect) ? e.data.expect : null }; return; }
       if (e.stage === 'verify' && [1, 4].includes(e.data?.state)) live.readings.push({ at: e.at, percent: 100, done: true });
       // The read-back starts when the drive has reported the erase done (state: a Sanitize's end; 3 is a failure).
       if (e.stage === 'verify') done = e.data?.state == null || [1, 4].includes(e.data.state);

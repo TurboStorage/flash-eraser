@@ -21,6 +21,7 @@ import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../src/er
 import { METHODS, unitsText } from '../src/scsi/scsi-sanitize-flow.js';
 import { shellArg } from '../src/server/shell-arg.js';
 import { TOOL } from '../src/server/version.js';
+import { toolCommand } from '../src/server/tool-command.js';
 
 export const ACTIONS = Object.freeze(['preview', 'erase', 'settle']);
 
@@ -72,7 +73,7 @@ const idToken = (id) => (/^[\w.:-]+$/.test(id) ? id : `hex-${Buffer.from(id, 'ut
 // The whole erase command for this drive, ready to copy into a shell of this system.
 export function eraseCommand(a, method, units, platform = process.platform) {
   const ids = units.ids.map(idToken).join(',');
-  return ['node tools/erase-sas.mjs', '--serial', shellArg(a.serial, platform), ...(a.disk !== null ? ['--disk', a.disk] : []), ...(a.path !== null ? ['--path', shellArg(a.path, platform)] : []),
+  return [toolCommand('erase-sas.mjs'), '--serial', shellArg(a.serial, platform), ...(a.disk !== null ? ['--disk', a.disk] : []), ...(a.path !== null ? ['--path', shellArg(a.path, platform)] : []),
     '--action erase --method', method, ...(ids ? ['--also-erase', shellArg(ids, platform)] : []), ...(units.unread ? ['--unread-units'] : []),
     '--execute --confirm ERASE'].join(' ');
 }
@@ -84,6 +85,10 @@ function namesAll(a, units) {
   // so --unread-units is then taken either way. It is never one too many.
   return set(a.alsoErase) === set(units.ids) && (a.unreadUnits || !units.unread || units.busy === true);
 }
+
+const changes = (argv) => { const a = parseArgs(argv); return a.execute && a.action !== 'preview'; };
+// A read must have worked; a run that changes the drive must have completed and passed its check.
+export const failed = (r, change) => (change ? r.ok !== true : Boolean(r.error));
 
 export async function main(argv, { platform = process.platform, out = console.log, note = console.error, find = discover, deps = {} } = {}) {
   if (platform !== 'win32' && platform !== 'linux') throw new Error('Windows or Linux only');
@@ -134,11 +139,10 @@ export async function main(argv, { platform = process.platform, out = console.lo
   if (!change && a.action !== 'preview') note(`Preview only. Add --execute --confirm ERASE to ${a.action}.`);
   out(JSON.stringify(r, null, 2));
   if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
-  if (change && !r.ok) process.exitCode = 1;
   return r;
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r, changes(process.argv.slice(2)))) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

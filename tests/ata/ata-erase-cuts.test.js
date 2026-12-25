@@ -151,8 +151,9 @@ function judge(b, violations, reports, label) {
   if (b.host.offline) assert.equal(reports.filter((r) => !inspections.has(r)).at(-1)?.commandState, 'unknown', `${label}: the disk is online (${JSON.stringify(reports.map((r) => [r.commandState, r.result]))})`);
   const erased = b.sim.erasesStarted() > 0;
   search.results(b, reports, [...allPasswords(b.storage), TYPED], label);
-  if (reports.some((r) => r.ok === true)) assert.ok(erased, `${label}: success is reported only when an erase ran`);
-  if (erased) return reports.some((r) => r.ok === true) ? 'erased, reported as success' : 'erase touched the drive, not reported as success';
+  const completed = reports.some((r) => r.ok === true || r.readBackGap != null);
+  if (completed) assert.ok(erased, `${label}: a completed erase is reported only when an erase ran`);
+  if (erased) return completed ? 'erased, reported as success' : 'erase touched the drive, not reported as success';
   if (b.sim.dataSnapshot().equals(b.data)) return 'not erased, data intact';
   assert.ok(reports.some((r) => r.warnings?.some((w) => w.includes('original content stays in the job folder'))), `${label}: the operator is told where the original blocks are`);
   assert.ok(b.storage.originals.size > 0, `${label}: the original blocks are saved`);
@@ -324,7 +325,7 @@ test('blocks an erase may have reached are closed when the sanitize status stays
   assert.ok(!again.nextActions.includes('settle'), String(again.nextActions));
 });
 
-for (const [name, spoil] of [['the saved copy is gone', (b) => ({ readOriginals: async () => null })], ['a test block holds other data', (b) => ({ readBlocks: async (offset, length) => Buffer.alloc(length, 0x5a) })]]) {
+for (const [name, spoil] of [['the saved copy is gone', (b) => ({ readOriginals: async () => null })], ['a test block holds other data', (b) => ({ readBlocks: async (_real, offset, length) => Buffer.alloc(length, 0x5a) })]]) {
   test(`with the sanitize status unreadable, blocks that can never go back are closed: ${name}`, async () => {
     const b = await prepare({ start: async () => {} });
     let stop;

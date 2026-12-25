@@ -41,8 +41,31 @@ export function parseArgs(argv) {
   return a;
 }
 
+// The exit code is 1 when the step did not do what it is for: refused, an error, markers not in place, a sanitize that
+// failed or whose end is not known, or a read-back that did not pass.
+export function failed(r) {
+  if (r.dryRun) return false;
+  if (r.refused?.length || r.error) return true;
+  if (r.action === 'preview') return false;
+  if (r.action === 'seed') return r.result !== 'markers in place' || r.flush !== 'flushed';
+  if (r.action === 'flush') return r.flush !== 'flushed';
+  if (r.action === 'verify') return r.result !== 'pass';
+  if (r.timedOut || r.unread || r.unconfirmed || r.sanitize?.error) return true;
+  const last = r.sanitizeFinal ?? (r.action === 'wait' ? r.sanitize : null);
+  if (last && ([2, 3].includes(last.statusCode) || (r.action === 'erase' && ![1, 4].includes(last.statusCode)))) return true;
+  return r.action === 'erase' && r.readBack?.result !== 'pass';
+}
+
+// A completed erase is read back at once, so that its exit code stands for a checked erase.
+async function readBack(r, options) {
+  if (r.action !== 'erase' || r.sent !== true || !failed({ ...r, readBack: null }) || failed({ ...r, readBack: { result: 'pass' } })) return r;
+  let v;
+  try { v = await step('verify', r.device.serial, options); } catch (e) { v = { result: `not checked: ${e.message}` }; }
+  return { ...r, result: `${r.result.replace(/; run verify$/, '')}; read-back: ${v.result}`, readBack: { result: v.result, partitions: v.partitions ?? null, samples: v.samples ?? null } };
+}
+
 export async function main(argv, { platform = process.platform, out = console.log, note = console.error, deps = {} } = {}) {
-  if (platform !== 'linux') throw new Error('Linux only; on Windows use tools/erase-win.mjs (Sanitize only)');
+  if (platform !== 'linux') throw new Error('Linux only; on Windows use tools/erase-win.mjs');
   const a = parseArgs(argv);
   // Tests bring their own drives. A step that writes marks the disk while it runs; a read leaves a marked disk alone.
   const simulated = Object.keys(deps).length > 0, writes = a.execute && ['seed', 'erase'].includes(a.action);
@@ -53,7 +76,8 @@ export async function main(argv, { platform = process.platform, out = console.lo
   if (['preview', 'seed', 'erase'].includes(a.action) && list) tellNotice(await list(), a.serial, note);
   let r;
   try {
-    r = await step(a.action, a.serial, { execute: a.execute, expected: a.execute ? namedDrive(a) : null, ses: a.ses, method: a.method, deps: { onStall: (s) => note(s.text), ...deps } });
+    const options = { ses: a.ses, method: a.method, deps: { onStall: (s) => note(s.text), ...deps } };
+    r = await readBack(await step(a.action, a.serial, { ...options, execute: a.execute, expected: a.execute ? namedDrive(a) : null }), options);
   } finally { mark.release(); }
   out(JSON.stringify(r, null, 2));
   if (a.report) await writeFile(a.report, JSON.stringify({ tool: TOOL, ...r }, null, 2));
@@ -62,5 +86,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch(e => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch(e => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

@@ -42,6 +42,7 @@ import { buildAtaWriteBlock, generatePassword } from './ata-erase-commands.js';
 import { classifyAtaResult } from './ata-status.js';
 import { decodeSanitizeStatus } from './ata-sanitize-status.js';
 import { KEEP_POWERED, progressWatch } from '../erase/erase-notes.js';
+import { BACKUP_GPT, CHECK_AGAIN, hasBackupGpt, readBackPassed } from '../erase/read-back.js';
 import { Secret, scrub } from './ata-secret.js';
 
 export const EXPERIMENTAL = 'Experimental: not yet proven on a real SATA drive';
@@ -145,9 +146,18 @@ async function selfTestGate(ctx) {
 
 // ---- context, record, report ------------------------------------------------------------------
 
+// Every block read of this flow goes through here: a read of another length than asked is an error, never a block to compare.
+const lengthChecked = (io) => Object.assign(Object.create(io), {
+  async readBlocks(offset, length) {
+    const data = await io.readBlocks(offset, length);
+    if (!Buffer.isBuffer(data) || data.length !== length) throw new Error(`short read at byte ${offset} (${data?.length ?? 0} of ${length} bytes)`);
+    return data;
+  },
+});
+
 function context(io, serial, method) {
   const ctx = {
-    io, serial: norm(serial), securitySupported: null, secrets: new Set(), record: null, held: null, model: null, size: null, offline: false, last: null,
+    io: lengthChecked(io), serial: norm(serial), securitySupported: null, secrets: new Set(), record: null, held: null, model: null, size: null, offline: false, last: null,
     report: {
       method, ok: false, sent: false, commandState: 'not-sent', label: EXPERIMENTAL, identifySerial: norm(serial), jobId: null,
       error: null, result: '', instructions: '', nextActions: [], steps: [], warnings: [], passwordMayBeSet: false,
@@ -271,6 +281,7 @@ async function writeMarkers(ctx, id) {
     ctx.record.earlierLeft = true;
   }
   const samples = [];
+  let samplesUnread = 0;
   const blocks = Math.floor(size / BLOCK);
   const seen = new Set([...offsets, ...marked.map((x) => x.offset)]);
   for (let i = 0; i < DATA_READS; i++) {
@@ -278,7 +289,7 @@ async function writeMarkers(ctx, id) {
     if (seen.has(offset)) continue;
     seen.add(offset);
     let b;
-    try { b = await ctx.io.readBlocks(offset, BLOCK); } catch { continue; }
+    try { b = await ctx.io.readBlocks(offset, BLOCK); } catch { samplesUnread++; continue; }
     if (b.some((x) => x !== b[0])) samples.push({ offset, sha: sha(b) });
   }
   const set = ctx.record.markerSet + 1;
@@ -289,7 +300,7 @@ async function writeMarkers(ctx, id) {
   await ctx.io.saveOriginals(nonce, originals);
   const back = await ctx.io.readOriginals(nonce);
   if (JSON.stringify(back) !== JSON.stringify(originals)) throw new Error('the saved copy of the test blocks did not read back');
-  Object.assign(ctx.record, { markers: offsets, markerSet: set, nonce, samples, originalsSaved: true, markersRestored: false, size });
+  Object.assign(ctx.record, { markers: offsets, markerSet: set, nonce, samples, samplesUnread, originalsSaved: true, markersRestored: false, size });
   ctx.record.markersWritten = true;
   ctx.record.markersStale = false;
   delete ctx.record.blocksEnd;
@@ -304,18 +315,19 @@ async function writeMarkers(ctx, id) {
 
 async function markersIntact(ctx) {
   const r = ctx.record;
-  if (!r?.markersWritten || !r.markers) return false;
+  if (!r?.markersWritten || !r.markers?.length) return false;
   try {
     for (const offset of r.markers) if (!(await ctx.io.readBlocks(offset, BLOCK)).equals(markerBlock(r.nonce, offset))) return false;
     return true;
   } catch { return false; }
 }
 
-// What the drive reads as now: partition signatures at the start, and the expected pattern at the given offsets.
-async function checkContents(ctx, v, offsets, prefix = null) {
+// What the drive reads as now: partition signatures at the start and the end, and the expected pattern at the given offsets.
+async function checkContents(ctx, v, size, offsets, prefix = null) {
   const head = await ctx.io.readBlocks(0, 2 * BLOCK);
   if (head[510] === 0x55 && head[511] === 0xaa) v.signatures.push('MBR 55AA');
   for (const at of [512, 4096]) if (head.toString('latin1', at, at + 8) === 'EFI PART') v.signatures.push(`GPT header at ${at}`);
+  if (hasBackupGpt(await ctx.io.readBlocks(size - BLOCK, BLOCK))) v.signatures.push(BACKUP_GPT);
   for (const offset of offsets) {
     const b = await ctx.io.readBlocks(offset, BLOCK);
     v.samples++;
@@ -325,35 +337,33 @@ async function checkContents(ctx, v, offsets, prefix = null) {
   }
 }
 
-const emptyCheck = (expect) => ({ expect, markersLeft: 0, signatures: [], samples: 0, samplesOff: 0, dataSamples: 0, dataSurvived: 0, error: null });
+const emptyCheck = (expect) => ({ expect, markersLeft: 0, signatures: [], samples: 0, samplesOff: 0, dataSamples: 0, dataSurvived: 0, dataUnread: 0, error: null });
 const randomBlocks = (size) => Array.from({ length: VERIFY_SAMPLES }, () => (randomBytes(6).readUIntLE(0, 6) % Math.floor(size / BLOCK)) * BLOCK);
-const checkPassed = (v) => !v.error && v.markersLeft === 0 && v.signatures.length === 0 && v.samplesOff === 0 && v.dataSurvived === 0;
 
 // null when no test blocks were written: there is then nothing this run can compare with.
 async function readBack(ctx, expect) {
   const r = ctx.record;
-  if (!r?.markersWritten || !r.markers || r.markersStale) return null;
-  const v = emptyCheck(expect);
+  if (!r?.markersWritten || !r.markers?.length || r.markersStale) return null;
+  const v = Object.assign(emptyCheck(expect), { dataUnread: r.samplesUnread ?? 0 });
+  const at = [...r.markers, ...randomBlocks(r.size)];
   try {
     for (const offset of r.markers) if ((await ctx.io.readBlocks(offset, BLOCK)).equals(markerBlock(r.nonce, offset))) v.markersLeft++;
-    await checkContents(ctx, v, [...r.markers, ...randomBlocks(r.size)], Buffer.from(`FLASH-ERASER-MARKER ${r.jobId}`, 'ascii'));
+    await checkContents(ctx, v, r.size, at, Buffer.from(`FLASH-ERASER-MARKER ${r.jobId}`, 'ascii'));
     for (const s of r.samples) {
       v.dataSamples++;
       if (sha(await ctx.io.readBlocks(s.offset, BLOCK)) === s.sha) v.dataSurvived++;
     }
   } catch (e) { v.error = ctx.clean(e); }
-  v.passed = checkPassed(v);
+  v.passed = readBackPassed(v, at.length);
   return v;
 }
 
 // The checks that need nothing written beforehand.
 async function contentsOnly(ctx, expect) {
   const v = emptyCheck(expect);
-  try {
-    const last = (Math.floor(ctx.record.size / BLOCK) - 1) * BLOCK;
-    await checkContents(ctx, v, [0, last, ...randomBlocks(ctx.record.size)]);
-  } catch (e) { v.error = ctx.clean(e); }
-  v.passed = checkPassed(v);
+  const size = ctx.record.size, at = [0, (Math.floor(size / BLOCK) - 1) * BLOCK, ...randomBlocks(size)];
+  try { await checkContents(ctx, v, size, at); } catch (e) { v.error = ctx.clean(e); }
+  v.passed = readBackPassed(v, at.length);
   return v;
 }
 
@@ -365,6 +375,7 @@ async function restoreIfNoErase(ctx) {
   try {
     await goOffline(ctx);
     const originals = await ctx.io.readOriginals(r.nonce);
+    if (!originals?.length) throw new Error('the saved copy of the test blocks was not found');
     for (const { offset, data } of originals) {
       const now = await ctx.io.readBlocks(offset, BLOCK);
       const was = Buffer.from(data, 'base64');
@@ -417,7 +428,7 @@ async function restoreEarlier(ctx, current = null) {
     await goOffline(ctx);
     for (const r of todo) {
       let originals;
-      try { originals = await ctx.io.readOriginals(r.nonce); if (!originals) throw new Error('not found'); }
+      try { originals = await ctx.io.readOriginals(r.nonce); if (!originals?.length) throw new Error('not found'); }
       catch { warn(`The saved test blocks of job ${r.jobId} cannot be read, so they cannot be written back. 4 KiB at each of 1 MiB, the middle and 1 MiB before the end may hold test data.`); continue; }
       if (!await putBack(ctx, r, originals)) { warn(`A test block of job ${r.jobId} holds other data now; it is left as it is. The saved original stays in the job folder.`); continue; }
       r.markersRestored = true;
@@ -610,7 +621,7 @@ function blocksText(r) {
 async function savedCopy(ctx, r) {
   try {
     const originals = await ctx.io.readOriginals(r.nonce);
-    return originals ? { originals } : { copy: 'gone' };
+    return originals?.length ? { originals } : { copy: 'gone' };
   } catch (e) { return { copy: e.code === 'ENOENT' ? 'gone' : e instanceof SyntaxError ? 'unreadable' : 'later' }; }
 }
 
@@ -690,9 +701,9 @@ async function closeUnread(ctx, records) {
 // job that ended well removes its own; a restore removes the set that went back; a delete that failed is tried again by every later run.
 async function discardOriginals(ctx) {
   const record = ctx.record;
-  const success = ctx.report.ok || record.concluded?.ok === true;
-  // ok is set only by the run that concluded an erase, with a read-back or, where none is possible, without one.
-  const erasedNow = ctx.report.ok === true;
+  // An erase that this run concluded: with a passed read-back, or completed without a full one.
+  const erasedNow = ctx.report.ok === true || ctx.report.readBackGap != null;
+  const success = erasedNow || record.concluded?.ok === true;
   for (const earlier of await ctx.records()) {
     if (earlier.jobId === record.jobId) continue;
     const keys = erasedNow ? [...earlier.originals] : [...(earlier.discardKeys ?? [])];
@@ -719,7 +730,7 @@ async function finish(ctx, { keepOffline = false } = {}) {
     if (usable) await restoreIfNoErase(ctx);
     if (usable) await goOnline(ctx);
     // A job whose erase ran to an end is closed: a later check does not decide it again.
-    if (!record.concluded && r.commandState === 'sent' && !r.stillRunning) record.concluded = { ok: r.ok, at: new Date(ctx.io.now()).toISOString() };
+    if (!record.concluded && r.commandState === 'sent' && !r.stillRunning) record.concluded = { ok: r.ok || r.readBackGap != null, gap: r.readBackGap ?? null, at: new Date(ctx.io.now()).toISOString() };
     try { await discardOriginals(ctx); } catch (e) { r.warnings.push(`Saved test blocks could not be tidied: ${ctx.clean(e)}`); }
     let entry = null;
     try { entry = await savedPassword(ctx, record.jobId); } catch (e) { r.warnings.push(ctx.clean(e)); }
@@ -808,6 +819,8 @@ function unknownErase(ctx, why, { keepOffline = true } = {}) {
   return finish(ctx, { keepOffline });
 }
 
+const NO_READ_BACK_TEXT = 'Not checked: no test blocks could be written before it, so there was no read-back.';
+
 // proofNeeded: the command itself gave no clean result, so only a passing read-back shows that the erase ran.
 async function completedSecurity(ctx, m, note, { proofNeeded = false } = {}) {
   ctx.report.securityAfter = { enabled: false };
@@ -820,11 +833,14 @@ async function completedSecurity(ctx, m, note, { proofNeeded = false } = {}) {
     ctx.say(ctx.report.error, ['run-again'], 'Start a new erase.');
     return finish(ctx);
   }
-  ctx.report.ok = v ? v.passed : true;
-  if (!ctx.report.ok) ctx.report.error = 'The drive reported the erase complete but the read-back check failed.';
-  ctx.say(ctx.report.ok
-    ? (v ? 'The erase completed, security is disabled and the read-back passed.' : 'The erase completed and security is disabled. No test blocks could be written before it, so the read-back was not run.')
-    : ctx.report.error, ctx.report.ok ? [] : ['run-again']);
+  if (!v) {
+    ctx.report.readBackGap = 'none';
+    ctx.say(`The erase completed and security is disabled. ${NO_READ_BACK_TEXT}`, [], CHECK_AGAIN);
+    return finish(ctx);
+  }
+  ctx.report.ok = v.passed;
+  if (!v.passed) ctx.report.error = 'The drive reported the erase complete but the read-back check failed.';
+  ctx.say(v.passed ? 'The erase completed, security is disabled and the read-back passed.' : ctx.report.error, v.passed ? [] : ['run-again']);
   return finish(ctx);
 }
 
@@ -1033,10 +1049,15 @@ async function concludeSanitize(ctx, m, s, { release = false } = {}) {
     ctx.report.readBackNote = NO_COMPARE_TEXT;
     if (!v.passed) ctx.report.verify = v;
   }
-  ctx.report.ok = v ? v.passed : true;
-  if (!ctx.report.ok) ctx.report.error = 'The drive reported the sanitize complete but the read-back check failed.';
-  const passed = fromFailed ? `The sanitize completed. No partition signature${m.expect === 'any' ? '' : ' and no wrong pattern'} was read. ${NO_COMPARE_TEXT}` : v ? 'The sanitize completed and the read-back passed.' : 'The sanitize completed; no read-back was possible.';
-  ctx.say(ctx.report.ok ? passed : ctx.report.error, ctx.report.ok ? [] : ['run-again']);
+  // Without test blocks there is nothing to compare with: not checked, or partly where the drive's contents were read.
+  if (!v || (fromFailed && v.passed)) {
+    ctx.report.readBackGap = v ? 'partial' : 'none';
+    ctx.say(v ? `The sanitize completed. Partly checked: no partition signature${m.expect === 'any' ? '' : ' and no wrong pattern'} was read. ${NO_COMPARE_TEXT}` : `The sanitize completed. ${NO_READ_BACK_TEXT}`, [], CHECK_AGAIN);
+    return finish(ctx);
+  }
+  ctx.report.ok = v.passed;
+  if (!v.passed) ctx.report.error = 'The drive reported the sanitize complete but the read-back check failed.';
+  ctx.say(v.passed ? 'The sanitize completed and the read-back passed.' : ctx.report.error, v.passed ? [] : ['run-again']);
   return finish(ctx);
 }
 
@@ -1220,7 +1241,7 @@ async function settle(ctx, id) {
     // A status of an old job, not a result of an erase: no claim is made from it.
     ctx.report.statusOnly = true;
     const again = rec.concluded.ok ? [] : [m?.kind === 'sanitize' && (await readSanitize(ctx)).failed ? 'sanitize-again' : 'run-again'];
-    ctx.say(`This job already ended on ${rec.concluded.at}, ${rec.concluded.ok ? 'with success' : 'without success'}. It is not decided again.`, again);
+    ctx.say(`This job already ended on ${rec.concluded.at}, ${!rec.concluded.ok ? 'without success' : rec.concluded.gap ? `with a completed erase that was ${rec.concluded.gap === 'none' ? 'not' : 'only partly'} checked` : 'with success'}. It is not decided again.`, again);
     return finish(ctx);
   }
   if (m?.kind === 'sanitize' && stepsNamed(rec, 'sanitize').some((s) => s.state === 'unknown' || s.state === 'sent')) {

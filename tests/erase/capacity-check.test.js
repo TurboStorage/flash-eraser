@@ -32,8 +32,17 @@ test('classifyBlock: ok, alias with source, zeros, ones, other', () => {
 });
 
 test('analyzeCapacity: honest drive is ok', () => {
-  const r = analyzeCapacity({ size: 1 << 30, mismatchBlocks: 0, cellMismatch: new Array(64).fill(0) });
+  const r = analyzeCapacity({ size: 1 << 30, mismatchBlocks: 0, cellMismatch: new Array(64).fill(0), bytesScanned: 1 << 30 });
   assert.equal(r.verdict, 'ok'); assert.equal(r.ok, true); assert.equal(r.goodBytes, 1 << 30); assert.deepEqual(r.ranges, []);
+});
+
+test('analyzeCapacity: the last, shorter block counts as a block', () => {
+  const length = 64 * 1048576 + 1536, scan = (mismatchBlocks, firstMismatch = null) => analyzeCapacity({ size: length, mismatchBlocks, firstMismatch, cellMismatch: [mismatchBlocks], bytesScanned: length });
+  const r = scan(0);
+  assert.equal(r.ok, true); assert.equal(r.blocks, 16385); assert.equal(r.goodBytes, length);
+  assert.match(r.summary, /^all 16385 blocks \(67110400 bytes\)/);
+  const bad = scan(1, 64 * 1048576);
+  assert.equal(bad.ok, false); assert.equal(bad.goodBytes, 64 * 1048576); assert.match(bad.summary, /^1 of 16385 blocks/);
 });
 
 // Drive models after a full stream write (f3's taxonomy plus misdirection), N blocks. readOf(a) says

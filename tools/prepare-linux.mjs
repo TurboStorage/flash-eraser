@@ -30,6 +30,8 @@ export function parseArgs(argv) {
   return a;
 }
 
+export const failed = (r) => !r.preview && r.ok !== true;
+
 export async function main(argv, { platform = process.platform, out = console.log, note = console.error, deps = {} } = {}) {
   if (platform !== 'linux') throw new Error('Linux only');
   const a = parseArgs(argv);
@@ -61,5 +63,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

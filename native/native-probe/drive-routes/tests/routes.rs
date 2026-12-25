@@ -1,5 +1,5 @@
-//! The two real drives the routes were checked on, with made-up serial numbers, and made-up answers for the drivers and
-//! bridges that were not at hand.
+//! Three drive models the routes were checked on, with made-up serial numbers and readings, and made-up answers for the
+//! drivers and bridges that were not at hand.
 use drive_routes::frames::{self, Address, AtaRead, BadReply, Wrapping};
 use drive_routes::*;
 use std::collections::HashMap;

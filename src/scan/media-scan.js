@@ -113,16 +113,18 @@ public static class FlashEraserScan {
         }
         Buffer.BlockCopy(data, 0, words, 0, n);
         long zc = 0, fc = 0, dc = 0, mm = 0; var mmList = new List<long>(); var cellBits = new Dictionary<int, int>(); var cellMm = new Dictionary<int, int>();
-        for (int blk = 0; blk < n / 4096; blk++) {
+        for (int blk = 0; blk < (n + 4095) / 4096; blk++) {
+          // The last block of a disk whose size is no multiple of 4096 is shorter.
+          int bl = Math.Min(4096, n - blk * 4096), bw = bl / 8;
           bool z = true, f = true; int w0 = blk * 512; int bc = CellOf(c, rel + (long)blk * 4096);
-          for (int q = 0; q < 512 && (z || f); q++) { long v = words[w0 + q]; if (v != 0) z = false; if (v != -1) f = false; }
+          for (int q = 0; q < bw && (z || f); q++) { long v = words[w0 + q]; if (v != 0) z = false; if (v != -1) f = false; }
           int bit = z ? 1 : f ? 2 : 4; if (z) zc++; else if (f) fc++; else dc++;
           int prev; cellBits.TryGetValue(bc, out prev); cellBits[bc] = prev | bit;
           if (c.Expect == 0) continue;
           bool match;
           if (c.Expect == 1) match = z; else if (c.Expect == 2) match = f;
-          else if (c.Expect == 3) { match = true; long bo = at + (long)blk * 4096; for (int q = 0; q < 4096; q++) if (data[blk * 4096 + q] != c.Pattern[(int)((bo + q) % c.Pattern.Length)]) { match = false; break; } }
-          else { match = true; long baseWord = ((at / 4096) + blk) * 512; for (int q = 0; q < 512; q++) if ((ulong)words[w0 + q] != Mix(c.Seed ^ (ulong)(baseWord + q))) { match = false; break; } }
+          else if (c.Expect == 3) { match = true; long bo = at + (long)blk * 4096; for (int q = 0; q < bl; q++) if (data[blk * 4096 + q] != c.Pattern[(int)((bo + q) % c.Pattern.Length)]) { match = false; break; } }
+          else { match = true; long baseWord = ((at / 4096) + blk) * 512; for (int q = 0; q < bw; q++) if ((ulong)words[w0 + q] != Mix(c.Seed ^ (ulong)(baseWord + q))) { match = false; break; } }
           if (!match) { mm++; if (mmList.Count < 50) mmList.Add(at + (long)blk * 4096); int pm; cellMm.TryGetValue(bc, out pm); cellMm[bc] = pm + 1; }
         }
         if (sha != null) c.ChunkHashes[ci] = sha.ComputeHash(data, 0, n);
@@ -251,7 +253,7 @@ ${disk != null
     : `  $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(file)}')); $size = (Get-Item -LiteralPath $path).Length; $sector = 4096`}
   $len = ${length != null ? `[long]${length}` : `$size - ${offset}`}
   if (${offset} + $len -gt $size) { throw "region ends past the end of the target ($size bytes)" }
-  $len = $len - ($len % 4096)
+  $o.LeftOut = $len % $sector; $len = $len - $o.LeftOut
   $o.size = $size; $o.sector = $sector; $o.offset = ${offset}; $o.length = $len
   $r = [FlashEraserScan]::Scan($path, ${offset}, $len, ${chunkMiB * 1048576}, $sector, [long]${Math.round(regionGiB * 1073741824)}, $${hash}, ${expectCode}, [Convert]::FromBase64String('${patB64}'), [UInt64]::Parse('${(seed ?? 0n).toString()}'), ${cells}, ${threads}, ${samples}, $${Boolean(reread)})
   foreach ($k in 'BytesRead','Seconds','ZeroBlocks','FfBlocks','DataBlocks','MismatchBlocks','UnreadableSectors','Sha256','Stopped','Sampled','Threads','ChunksRead','ChunksPlanned','PersistentSlow') { $o[$k] = $r.$k }
@@ -276,14 +278,19 @@ export function summarizeScan(r, { regionGiB = 1 } = {}) {
   const latency = Object.fromEntries(labels.map((l, i) => [l, r.Buckets?.[i] ?? 0]));
   const slowChunks = (r.Buckets?.[4] ?? 0) + (r.Buckets?.[5] ?? 0);
   const sampleNote = r.Sampled ? ` (sampled: ${r.ChunksRead} of the drive's chunks)` : '';
+  // Every planned chunk was read: by bytes for a full scan, by count for a sampled one, whose last chunk may be partial.
+  const whole = r.Sampled ? r.ChunksRead > 0 && r.ChunksRead === r.ChunksPlanned : r.BytesRead > 0 && r.BytesRead === r.length;
   const verdict = r.AtWork ? `stopped after ${(r.BytesRead / 1e9).toFixed(1)} GB: another Flash Eraser job is at work on this disk`
+    : r.Stopped && r.StopReason ? `stopped after ${(r.BytesRead / 1e9).toFixed(1)} of ${((r.length ?? r.BytesRead) / 1e9).toFixed(1)} GB: ${r.StopReason}`
     : r.Stopped ? `stopped by the user after ${(r.BytesRead / 1e9).toFixed(1)} of ${((r.length ?? r.BytesRead) / 1e9).toFixed(1)} GB`
+    : !whole ? 'the scan ended early: not everything it was to read was read'
     : r.UnreadableSectors > 0 ? 'unreadable sectors found'
     : r.expect !== 'none' && r.MismatchBlocks > 0 ? `content check failed: ${r.MismatchBlocks} block(s) do not hold the expected ${r.expect}`
+    : r.LeftOut > 0 ? `partly checked: the last ${r.LeftOut} bytes are not a whole block and were not read`
     : slowChunks > 0 ? `${r.Sampled ? 'all sampled chunks read' : 'all sectors read'}; ${slowChunks} slow chunk(s) over 150 ms${r.PersistentSlow ? `, ${r.PersistentSlow} slow on every re-read` : ''}`
     : r.Sampled ? 'all sampled chunks read, no slow chunks' : 'all sectors read, no slow chunks';
   return {
-    ok: r.UnreadableSectors === 0 && !(r.expect !== 'none' && r.MismatchBlocks > 0),
+    ok: whole && !(r.LeftOut > 0) && !r.Stopped && !r.AtWork && r.UnreadableSectors === 0 && (r.expect === 'none' || r.MismatchBlocks === 0),
     result: `${verdict}${sampleNote}. ${(r.BytesRead / 1e9).toFixed(1)} GB in ${Math.round(r.Seconds)} s (${mbps} MB/s average).`,
     content: { zeroPercent: pct(r.ZeroBlocks), ffPercent: pct(r.FfBlocks), dataPercent: pct(r.DataBlocks) },
     latency, unreadableSectors: r.UnreadableSectors, badSectors: r.BadSectors ?? [], mismatchBlocks: r.MismatchBlocks, firstMismatches: r.FirstMismatches ?? [],

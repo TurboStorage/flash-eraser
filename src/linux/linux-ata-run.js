@@ -1,7 +1,7 @@
 // SATA erase and recovery on Linux: the checks of this system, then ata-erase-flow.js over linux-ata-io.js.
 // expected { model, serial, identifySerial, uniqueId, size, path } is what the window showed; the drive is read again here
 // and compared (erase-confirm.js sameDrive) before anything that changes it.
-// The app runs as root (sudo node src/server/server.js --allow-erase); without root nothing is opened or sent.
+// The app runs as root (sudo sh start-linux.sh --allow-erase); without root nothing is opened or sent.
 import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -108,7 +108,7 @@ export async function runAta({ action, expected = null, method = null, jobId = n
   const platform = deps.platform ?? process.platform;
   const uid = deps.uid ?? process.getuid?.();
   if (platform !== 'linux') return refused(action, 'This is the Linux route of the SATA erase.');
-  if (uid !== 0) return refused(action, 'SATA erase needs root. Start Flash Eraser with: sudo node src/server/server.js --allow-erase. Nothing was sent.');
+  if (uid !== 0) return refused(action, 'SATA erase needs root. Start Flash Eraser with: sudo sh start-linux.sh --allow-erase. Nothing was sent.');
   const changing = CHANGING.includes(action);
   if ((action === 'erase' || action === 'erase-again') && !METHODS[method]) return refused(action, 'No SATA erase method was chosen. Nothing was sent.');
 
@@ -214,14 +214,15 @@ export async function runAta({ action, expected = null, method = null, jobId = n
     if (moved && !result.sent && !result.ok) result.error = [result.error, movedText(store.root)].filter(Boolean).join(' ');
     if (store.notice) Object.assign(result, { jobFiles: store.root, result: [result.result, `Job files: ${store.root}.`, store.hidden].filter(Boolean).join(' ') });
     // The saved blocks are pre-erase data: a successful erase removes them.
-    if (result.ok && result.markersWritten) result.savedBlocksDeleted = result.savedBlocks === null;
+    const erased = result.ok || result.readBackGap != null;
+    if (erased && result.markersWritten) result.savedBlocksDeleted = result.savedBlocks === null;
     if (result.diskOffline || result.stillRunning || (result.sent && result.commandState === 'unknown')) result.warnings.push(NO_MOUNT_WARNING);
 
     // The hold ends first: the kernel does not reread the table of a claimed disk.
     await io.bringOnline();
     // Only the hold kept the disk away from the system, and it has ended.
     result.diskOffline = false;
-    if (result.ok && result.sent) {
+    if (erased && result.sent) {
       try { await (deps.rereadTable ?? ((p) => run('blockdev', ['--rereadpt', p], { timeout: 60_000 })))(target.path); }
       catch { result.warnings.push('The kernel did not reread the partition table; it may still list the old partitions until the drive is reconnected or the PC restarted.'); }
     }

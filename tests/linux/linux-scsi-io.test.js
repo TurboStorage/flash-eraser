@@ -268,7 +268,7 @@ test('a failed sanitize, then a new one from the failed state with no size repor
   const b = linuxBench(t, { options: { failNext: true } });
   const r = await erase(b);
   assert.equal(r.error, 'The sanitize failed.');
-  assert.equal((await erase(b)).ok, true);
+  assert.deepEqual((({ ok, error, readBackGap }) => [ok, error, readBackGap])(await erase(b)), [false, null, 'none']);
 });
 
 test('a record folder with a damaged record of this drive stops the run', async (t) => {

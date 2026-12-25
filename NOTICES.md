@@ -15,13 +15,13 @@ Flash Eraser is free software: you can redistribute it and/or modify it under th
 
 | Project | Licence | What we took (as facts) | Where used |
 |---|---|---|---|
-| sedutil (Drive-Trust-Alliance), commit 5af6caf | GPL-3.0 | TCG packet/token layouts, UIDs, StartSession/Revert/Get sequences, Windows NVMe SECURITY PROTOCOL CDB layout | `tcg-session.js`, `tcg-erase.js`, `win-tcg.js`, `tcg.js` |
-| smartmontools `scsinvme.cpp`, `ataidentify.cpp` | GPL-2.0-or-later | Realtek E4h / ASMedia E6h NVMe-over-USB CDB layouts; IDENTIFY DEVICE word meanings | `bridges.js`, `ata.js` |
-| nvme-cli 2.16 | GPL-2.0 | Behavior of `format`, `sanitize`, `security-recv`, exclusive-open handling (we call the installed binary as a separate process) | `erase-exec.js`, `tcg.js`, `capabilities.js` |
-| Linux kernel `block/opal_proto.h`, `include/linux/ata.h` | GPL-2.0 | TCG feature codes and Locking feature bits; ATA opcodes | `tcg.js`, `ata.js` |
-| opensea-transport `ata_helper.h` (Seagate) | MPL-2.0 | ATA SANITIZE DEVICE feature codes | `ata.js` |
+| sedutil (Drive-Trust-Alliance), commit 5af6caf | GPL-3.0 | TCG packet/token layouts, UIDs, StartSession/Revert/Get sequences, Windows NVMe SECURITY PROTOCOL CDB layout | `src/tcg/tcg-session.js`, `src/tcg/tcg-erase.js`, `src/windows/win-tcg.js`, `src/tcg/tcg.js` |
+| smartmontools `scsinvme.cpp`, `ataidentify.cpp` | GPL-2.0-or-later | Realtek E4h / ASMedia E6h NVMe-over-USB CDB layouts; IDENTIFY DEVICE word meanings | `src/drives/bridges.js`, `src/ata/ata.js` |
+| nvme-cli 2.16 | GPL-2.0 | Behavior of `format`, `sanitize`, `security-recv`, exclusive-open handling (we call the installed binary as a separate process) | `src/erase/erase-exec.js`, `src/tcg/tcg.js`, `src/drives/capabilities.js` |
+| Linux kernel `block/opal_proto.h`, `include/linux/ata.h` | GPL-2.0 | TCG feature codes and Locking feature bits; ATA opcodes | `src/tcg/tcg.js`, `src/ata/ata.js` |
+| opensea-transport `ata_helper.h` (Seagate) | MPL-2.0 | ATA SANITIZE DEVICE feature codes | `src/ata/ata.js` |
 | go-tcg-storage (open-source-firmware), commit 55fdf94 | BSD-3-Clause | Cross-check of TCG layouts and UIDs | — |
-| ssd-flash-id (pseudolabel) | MIT | Which controller families answer a flash ID request, and with which opcodes | `controller-id.js` |
+| ssd-flash-id (pseudolabel) | MIT | Which controller families answer a flash ID request, and with which opcodes | `src/drives/controller-id.js` |
 
 ## Ported code
 
@@ -29,11 +29,11 @@ Each ported file is listed here with its origin, licence and copyright lines.
 
 | File | Ported from | Licence | Copyright |
 |---|---|---|---|
-| `tcg-opal.js`, `tools/tcg-manage.mjs` | sedutil (Drive-Trust-Alliance/sedutil, master as of 2026-11-22): `Common/DtaLexicon.h` (Opal UIDs, methods, column numbers), `Common/DtaDevOpal.cpp` (takeOwnership, setSIDPassword, activateLockingSP, setPassword, configureLockingRange, setLockingRange, rekeyLockingRange), `Common/DtaHashPwd.cpp` (PBKDF2-HMAC-SHA1 password hash, serial salt, 75,000 rounds, 32 bytes) | GPL-3.0-or-later | Copyright 2014-2017 Bright Plaza Inc. <drivetrust@drivetrust.com> |
+| `src/tcg/tcg-opal.js`, `tools/tcg-manage.mjs` | sedutil (Drive-Trust-Alliance/sedutil, master as of 2026-11-22): `Common/DtaLexicon.h` (Opal UIDs, methods, column numbers), `Common/DtaDevOpal.cpp` (takeOwnership, setSIDPassword, activateLockingSP, setPassword, configureLockingRange, setLockingRange, rekeyLockingRange), `Common/DtaHashPwd.cpp` (PBKDF2-HMAC-SHA1 password hash, serial salt, 75,000 rounds, 32 bytes) | GPL-3.0-or-later | Copyright 2014-2017 Bright Plaza Inc. <drivetrust@drivetrust.com> |
 
 ## Runtime dependencies
 
-- **Koffi 3.5.0** (npm `koffi`, MIT, Copyright (C) 2026 Niels Martignène; licence text in `node_modules/koffi/LICENSE.txt`). Used for `ioctl(fd, SG_IO, &hdr)` on Linux (`linux-sgio.js`) and for holding folders open on Windows (`app-data.js`); no other native code. npm installs the prebuilt binary for the platform through the `@koromix/koffi-*` optional packages.
+- **Koffi 3.5.0** (npm `koffi`, MIT, Copyright (C) 2026 Niels Martignène; licence text in `node_modules/koffi/LICENSE.txt`). Used for `ioctl(fd, SG_IO, &hdr)` on Linux (`src/linux/linux-sgio.js`) and for holding folders open on Windows (`src/server/app-data.js`); no other native code. npm installs the prebuilt binary for the platform through the `@koromix/koffi-*` optional packages.
 - Layout facts for `sg_io_hdr_t` and `SG_IO` come from the Linux kernel `include/scsi/sg.h` (GPL-2.0, facts only; no code copied). ATA PASS-THROUGH (16) byte map and the ATA Status Return descriptor 09h come from smartmontools `scsiata.cpp` (GPL-2.0-or-later, facts only).
 
 ## Included in the downloads

@@ -183,7 +183,7 @@ export function ownerlessFs(dir, { mounts = () => readFileSync('/proc/self/mount
 // another account made differs from the code.
 export function onOwnerlessAppFs(st, { appRoot = APP_ROOT, mounts = () => readFileSync('/proc/self/mountinfo', 'utf8'), stat = statSync } = {}) {
   try {
-    const code = stat(path.join(appRoot, 'app-data.js'));
+    const code = stat(path.join(appRoot, 'src', 'server', 'app-data.js'));
     if (st.dev !== code.dev || st.uid !== code.uid || (st.mode & 0o777) !== (code.mode & 0o777)) return false;
     return ownerlessFs(appRoot, { mounts });
   } catch { return false; }
@@ -221,7 +221,7 @@ export function appKoffi(root, whatFails = 'folders cannot be held') {
   for (const file of [path.join(modules, 'koffi', 'package.json'), binary]) {
     if (!existsSync(file)) throw new Error(`${whatFails}: ${file} is missing`);
   }
-  return createRequire(path.join(root, 'app-data.js'))(path.join(modules, 'koffi'));
+  return createRequire(path.join(root, 'package.json'))(path.join(modules, 'koffi'));
 }
 const kernels = new Map();
 function windowsKernel(root) {

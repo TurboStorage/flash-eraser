@@ -22,7 +22,7 @@ test('scan script: read only, validated inputs, expected-content codes', () => {
 });
 
 test('summary and comparison', () => {
-  const r = { ok: true, expect: 'zeros', BytesRead: 2e9, Seconds: 2, ZeroBlocks: 90, FfBlocks: 0, DataBlocks: 10, MismatchBlocks: 10, UnreadableSectors: 0, Buckets: [5, 0, 0, 0, 1, 0], BadSectors: [], FirstMismatches: [4096], Sha256: 'ab', RegionHashes: ['a', 'b'] };
+  const r = { ok: true, expect: 'zeros', length: 2e9, BytesRead: 2e9, Seconds: 2, ZeroBlocks: 90, FfBlocks: 0, DataBlocks: 10, MismatchBlocks: 10, UnreadableSectors: 0, Buckets: [5, 0, 0, 0, 1, 0], BadSectors: [], FirstMismatches: [4096], Sha256: 'ab', RegionHashes: ['a', 'b'] };
   const s = summarizeScan(r);
   assert.equal(s.ok, false); assert.match(s.result, /content check failed: 10 block\(s\) do not hold the expected zeros/); assert.equal(s.content.zeroPercent, 90); assert.match(s.result, /1000 MB\/s/);
   assert.match(summarizeScan({ ...r, expect: 'none' }).result, /1 slow chunk/);

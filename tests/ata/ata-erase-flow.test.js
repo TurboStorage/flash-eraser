@@ -1,4 +1,5 @@
 // The SATA erase and recovery flow on the simulated drive. No device is opened.
+import { failed } from '../../tools/erase-ata.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runAtaErase, recoverAtaDrive, inspectAtaDrive, forgetAtaPassword, eraseTimeLimit, EXPERIMENTAL, METHODS } from '../../src/ata/ata-erase-flow.js';
@@ -348,9 +349,9 @@ test('at Maximum the master password is not sent to unlock, and erases', async (
   assert.match(report.error, /Maximum/);
   assert.equal(log.some((c) => c.startsWith('send:')), false);
   const erase = await recover(io, 'erase-again', { operatorPassword, method: 'ata-security-erase' });
-  assert.equal(erase.ok, true, erase.error);
+  assert.deepEqual([erase.ok, erase.error, erase.readBackGap], [false, null, 'none']); assert.match(erase.result, /Not checked: no test blocks/);
   assert.equal(erase.verify, undefined, 'a locked drive takes no test blocks');
-  assert.equal(claim('ata-security-erase', erase).outcome, 'completed-unverified');
+  assert.equal(claim('ata-security-erase', erase).outcome, 'not-checked');
   usable(b);
 });
 
@@ -431,9 +432,10 @@ test('after a power cut the drive is found by serial and its saved password give
 test('after a power cut the erase can be run again with the saved password', async () => {
   const b = await interrupted();
   const report = await recover(b.io, 'erase-again', { method: 'ata-security-erase' });
-  assert.equal(report.ok, true, report.error);
+  assert.deepEqual([report.ok, report.error, report.readBackGap], [false, null, 'none']);
   assert.equal(report.verify, undefined, 'the earlier test blocks are not counted as proof for this erase');
-  assert.equal(claim('ata-security-erase', report).outcome, 'completed-unverified');
+  assert.equal(claim('ata-security-erase', report).outcome, 'not-checked');
+  const later = await recover(b.io, 'settle'); assert.equal(later.statusOnly, true); assert.match(later.result, /completed erase that was not checked/); assert.equal(failed(later), true);
   usable(b);
 });
 
@@ -559,13 +561,13 @@ test('every sanitize starts on a failed drive: nothing the state refuses is trie
     assert.deepEqual((await inspectAtaDrive(b.io, { serial: SERIAL })).nextActions, ['sanitize-again']);
     const { io, log } = record(b.io);
     const report = await run(b, method, io);
-    assert.equal(report.ok, true, report.error);
+    assert.deepEqual([report.ok, report.error, report.readBackGap], [false, null, 'partial']);
     for (const call of ['writeBlocks', 'smartData', 'saveOriginals']) assert.equal(log.includes(call), false, call);
     assert.ok(log.indexOf('readBlocks') > log.indexOf(`send:${METHODS[method].name}`), 'no read before the sanitize');
     assert.match(report.readBackNote, /No read-back comparison was possible/);
     assert.match(report.result, /No read-back comparison was possible/);
     assert.equal(report.verify, undefined);
-    assert.equal(claim(method, report).outcome, 'completed-unverified');
+    assert.equal(claim(method, report).outcome, 'partly-checked'); assert.match(claim(method, report).banner, /no test blocks to compare with/);
     usable(b);
   }
 });

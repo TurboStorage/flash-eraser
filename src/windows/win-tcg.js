@@ -41,11 +41,12 @@ import { NVME_QUERY_CSHARP } from '../drives/nvme-query.js';
 import { tcgRevert, secretFreeEnv, isRevertFrame } from '../tcg/tcg-erase.js';
 import { unframe, methodResult } from '../tcg/tcg-session.js';
 import { randomUUID } from 'node:crypto';
-import { VERIFY_CSHARP, markPs, checkPs, restoreMarkersPs, nothingChangedPs, withVerify } from './win-verify.js';
+import { VERIFY_CSHARP, selfTestGatePs, markPs, checkPs, restoreMarkersPs, nothingChangedPs, withVerify } from './win-verify.js';
 import { leanCs, compactCs, assertCommandLine, namespaceScopePs, notSentBeforeStart, sendGuardPs, holdVerifyPs } from './win-erase.js';
 import { dataDir, dataPath } from '../server/app-data.js';
 import { ensureManifestDir, removeManifestDir, discardSavedBlocks } from './win-manifest.js';
 import { writeScriptFile, removeScriptFile, scriptLaunchArgs } from './win-script-file.js';
+import { toolCommand } from '../server/tool-command.js';
 
 export const SEC_CSHARP = String.raw`
 using System; using System.ComponentModel; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
@@ -149,6 +150,7 @@ ${identityPs(diskNumber, b64(diskSerial), { expected })}
 ${refusalPs(diskNumber)}
   $o.volumes = $vols; $o.steps += 'disk re-read and checks passed'
 ${compactCs(bindDiskPs(diskNumber, diskSerial))}
+${selfTestGatePs(diskNumber)}
   $h = [FlashEraserNvme]::Open(${diskNumber})
   try {
     $id = $null; foreach ($prop in 49, 50) { try { $id = [FlashEraserNvme]::Query($h, $prop, 1, 1, 0, 4096); break } catch { } }
@@ -190,6 +192,7 @@ ${compactCs(restoreMarkersPs(diskNumber, nonce, '    Assert-Disk'))}
   exit 1
 }
 $online = $false
+$selfTestRead = $false
 while ($true) {
   $line = [Console]::In.ReadLine(); if ($null -eq $line) { break }
   try {
@@ -198,6 +201,11 @@ while ($true) {
       $why = $null
       try {
         $th = [FlashEraserSec]::Held; Assert-Confirmed
+        # Once, before the first command of the session.
+        if (-not $selfTestRead) {
+${compactCs(selfTestGatePs(diskNumber, 'nothing was sent'))}
+          $selfTestRead = $true
+        }
       } catch { $why = Get-Msg $_ }
       if ($why) { Reply @{ ok = $false; notSent = $true; error = $why } }
       else { [void][FlashEraserSec]::Xfer($true, [int]$q.comId, [Convert]::FromBase64String($q.data), 0); Reply @{ ok = $true } }
@@ -302,7 +310,7 @@ export function revertText(r) {
   const err = r.error ?? 'refused';
   const notRestored = `Three 4 KiB test blocks (at 1 MiB, the middle and 1 MiB before the end) were overwritten and could NOT be restored${r.restoreError ? ` (${r.restoreError})` : ''}; the first one can be the start of partition 1. Saved originals: ${r.savedBlocks ?? 'unavailable'}. The disk was left offline.`;
   if (r.commandState === 'sent') return r.result ?? 'Revert completed (status SUCCESS)';
-  if (r.commandState === 'unknown') return `Revert state UNKNOWN: ${err}. The drive may have erased itself or may not. Nothing more was written and the disk was left offline. Run: node tools/erase-win.mjs --disk ${r.disk} --status, then --restore-markers ${r.jobId ?? '<job>'} if it shows nothing changed.`;
+  if (r.commandState === 'unknown') return `Revert state UNKNOWN: ${err}. The drive may have erased itself or may not. Nothing more was written and the disk was left offline. Run: ${toolCommand('erase-win.mjs')} --disk ${r.disk} --status, then --restore-markers ${r.jobId ?? '<job>'} if it shows nothing changed.`;
   if (r.commandState === 'refused') return `The drive refused the Revert (${r.tcgStatusName ?? err}) and the test blocks still read back unchanged; ${r.markersRestored ? 'they were written back and read back.' : `but writing them back failed. ${notRestored}`}`;
   // One try-limit hint: tcg-erase.js already puts a status-specific one (NOT_AUTHORIZED, AUTHORITY_LOCKED_OUT)
   // in the StartSession error; this general one is only for a PSID refusal that does not carry it.
@@ -350,7 +358,7 @@ export async function runWindowsTcgRevert(diskNumber, { diskSerial, identifySeri
     const r = s ? { ...base, sent: false, commandState: 'not-sent', markersWritten: s.markersWritten === true, markersRestored: s.markersRestored === true, savedBlocks: s.savedBlocks ?? savedBlocks, restoreError: s.restoreError ?? null, lockingBefore: s.lockingBefore ?? null, nowOffline: s.nowOffline ?? null, ok: false, error: e.message }
       : { ...base, sent: false, commandState: 'not-sent', markersWritten: existsSync(savedBlocks), markersRestored: false, ok: false, error: `the helper stopped before the Revert (${commandError(e)})` };
     const result = s ? revertText(r) : r.markersWritten
-      ? `Revert not sent: ${r.error}; test blocks may have been written: see ${savedBlocks}. The disk may be offline. Run: node tools/erase-win.mjs --disk ${diskNumber} --status, then --restore-markers ${backupId} if it shows nothing changed.`
+      ? `Revert not sent: ${r.error}; test blocks may have been written: see ${savedBlocks}. The disk may be offline. Run: ${toolCommand('erase-win.mjs')} --disk ${diskNumber} --status, then --restore-markers ${backupId} if it shows nothing changed.`
       : `Revert not sent: ${r.error}. No saved-blocks file exists, so no test block was written.`;
     return { ...r, result };
   }

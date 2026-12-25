@@ -9,6 +9,7 @@
 // --password-stdin    a password someone else set, read from standard input; --master: it is the master password;
 //                     --hex: it is given as hex bytes (1 to 32), for bytes that cannot be typed
 // A job's password is written to the console itself (CONOUT$), never to standard output or error.
+import { failed } from './erase-ata.mjs';
 import { closeSync, openSync, writeSync } from 'node:fs';
 import { discover } from '../src/drives/devices.js';
 import { runAta, ATA_ACTIONS } from '../src/windows/win-ata-run.js';
@@ -109,5 +110,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).then((r) => { if (!r.preview && (r.ok === false || r.removed === false)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

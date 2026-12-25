@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXPERIMENTAL, METHODS, inspectSasDrive, markerBlock, recoverSasDrive, runSasSanitize } from '../../src/scsi/scsi-sanitize-flow.js';
 import { SCSI_METHODS } from '../../src/ata/ata.js';
+import { claimFromResult } from '../../src/erase/assurance.js';
+import { jobStateOf } from '../../src/erase/erase-jobs.js';
 import { LOST, NOT_SENT, ScsiSim, createSimIo, senseBytes, simStorage } from '../../simulator/scsi-sim.js';
 
 const SERIAL = 'SIMSAS0001';
@@ -52,12 +54,30 @@ for (const method of Object.keys(METHODS)) {
   }
 }
 
-test('a drive that returns no data after a block erase is not failed, and the report says so', async () => {
+const NO_DATA = [3, 0x11, 0x15];
+const claimOf = (r) => claimFromResult({ method: BLOCK, result: r, planEvidence: { assurance: 'purge' } });
+test('a drive that returns no data for any sample after a block erase: not checked, neither passed nor failed', async () => {
   const b = bench({ readsAfter: 'no-data' });
   const r = await run(b);
-  assert.equal(r.ok, true);
-  assert.ok(r.verify.notReturned > 0);
-  assert.match(r.result, /no data at all for some blocks until they are written/);
+  assert.equal(r.ok, false); assert.equal(r.error, null); assert.equal(r.verify.passed, false); assert.equal(r.commandState, 'sent');
+  assert.equal(r.verify.samples, 0); assert.equal(r.verify.samplesNoData, r.verify.samplesPlanned);
+  assert.match(r.result, /The sanitize completed\. Not checked: none of the 19 samples returned data\./); assert.match(r.result, /SBC-4, fields WABEREQ and WACEREQ/);
+  const c = claimOf(r); assert.deepEqual([c.outcome, c.tone, c.methodClass, jobStateOf(c)], ['not-checked', 'warn', null, 'not-checked']);
+  assert.equal(b.host.offline, false); assert.ok(r.keepPowered); assert.equal([...b.storage.records.values()].at(-1).originals, null, 'the drive reported the erase done: no copy of the old blocks stays');
+  const again = await settle(b); assert.match(again.result, /Not checked/); assert.equal(again.ok, false);
+});
+
+test('a drive that returns no data for some samples: partly checked, with the numbers; what was read still counts', async () => {
+  const b = bench(); let sampled = 0;
+  wrap(b, { readBlocks: (real, lba, n) => (b.sim.completed && lba !== 0 && lba !== 1 && ++sampled % 2 ? check(...NO_DATA) : real(lba, n)) });
+  const r = await run(b), v = r.verify;
+  assert.equal(r.ok, false); assert.equal(r.error, null); assert.ok(v.samples > 0 && v.samplesNoData > 0); assert.equal(v.samples + v.samplesNoData, 19);
+  assert.ok(r.result.includes(`Partly checked: ${v.samples} of 19 samples read as erased, ${v.samplesNoData} returned no data.`), r.result);
+  const c = claimOf(r); assert.deepEqual([c.outcome, c.tone, jobStateOf(c)], ['partly-checked', 'warn', 'partly-checked']); assert.doesNotMatch(c.banner, /verified/);
+  // Old data found beside refused reads is a failure.
+  const old = bench({ keepData: true }); let n = 0;
+  wrap(old, { readBlocks: (real, lba, k) => (old.sim.completed && lba !== 2048 && ++n % 2 ? check(...NO_DATA) : old.sim.completed && lba === 2048 ? { issued: true, ok: true, status: 0, sense: null, data: markerBlock([...old.storage.records.keys()].at(-1), 2048, 512) } : real(lba, k)) });
+  const f = await run(old); assert.equal(f.ok, false); assert.match(f.error, /read-back check failed/); assert.equal(claimOf(f).outcome, 'failed');
 });
 
 for (const [name, options, method, sense] of [
@@ -118,26 +138,26 @@ for (const [name, blocks] of [['with test blocks', 32768], ['without test blocks
   });
 }
 
-test('without test blocks, a power blip is success only when the sanitize is seen running again', async () => {
+test('without test blocks, a power blip is a completed, unchecked erase only when the sanitize is seen running again', async () => {
   let n = 0;
   const b = bench({ blocks: 4096, steps: 5 });
   wrap(b, { wait: (real, ms) => { if (++n === 2) b.sim.powerCycle(); return real(ms); } });
-  assert.equal((await run(b)).ok, true);
+  const r = await run(b); assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']);
 });
 
-test('without test blocks, a new sanitize from the failed state is success when found finished later', async () => {
+test('without test blocks, a new sanitize from the failed state has completed, unchecked, when found finished later', async () => {
   const b = bench({ steps: 9 });
   b.sim.state = 'failed';
   await run(b, { limitSeconds: 1 });
   for (let i = 0; i < 9; i++) b.sim.tick();
-  assert.equal((await settle(b)).ok, true);
+  const r = await settle(b); assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']); assert.equal(claimOf(r).outcome, 'not-checked');
 });
 
 test('a failed sanitize that REQUEST SENSE does not show is still read as failed', async () => {
   const b = bench({ failNext: true, quietAfterFailure: true });
   const r = await run(b);
   assert.equal(r.error, 'The sanitize failed.');
-  assert.equal((await run(b)).ok, true);
+  assert.deepEqual((({ ok, error, readBackGap }) => [ok, error, readBackGap])(await run(b)), [false, null, 'none']);
 });
 
 test('a write-protected drive refuses the command and nothing changes', async () => {
@@ -191,7 +211,7 @@ test('a failed sanitize: what the drive takes, and a new one can be started', as
   const again = await settle(b);
   assert.equal(again.ok, false);
   const second = await run(b);
-  assert.equal(second.ok, true, second.error);
+  assert.deepEqual([second.ok, second.error, second.readBackGap], [false, null, 'none']);
   assert.equal(second.verify, undefined);
   assert.ok(second.warnings.some((w) => /no read-back/.test(w)));
   assert.equal(b.sim.sanitizeCommands, 2);
@@ -294,7 +314,7 @@ test('a system that cannot read the test blocks does not stop the erase', async 
   const b = wrap(bench({ blockLength: 520 }), { readBlocks: () => check(5, 0x24, 0) });
   const r = await run(b);
   assert.equal(r.commandState, 'sent');
-  assert.equal(r.ok, true);
+  assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']); assert.match(r.result, /Not checked: no test blocks/); assert.ok(r.instructions);
   assert.equal(r.markersWritten, false);
   assert.ok(r.warnings.some((w) => /520 bytes/.test(w)));
 });
@@ -302,7 +322,7 @@ test('a system that cannot read the test blocks does not stop the erase', async 
 test('a small drive or one without a capacity gets no test blocks', async () => {
   for (const b of [bench({ blocks: 4096 }), wrap(bench(), { identify: async (real) => ({ ...(await real()), capacity: LOST }) })]) {
     const r = await run(b);
-    assert.equal(r.ok, true);
+    assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']);
     assert.equal(r.markersWritten, false);
   }
 });

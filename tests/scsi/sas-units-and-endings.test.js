@@ -132,7 +132,7 @@ test('win32: a drive with a failed sanitize takes a new one although its partiti
   const b = winBench(t, { refusal: unread });
   b.sim.state = 'failed';
   const r = await runWindows({ action: 'erase', method: BLOCK, expected: b.expected, deps: b.deps });
-  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']);
   assert.equal(b.sim.completed, 1);
 });
 
@@ -566,7 +566,7 @@ for (const [name, sanitize, runs] of [['a healthy unit', 'idle', false], ['a uni
     b.sim.state = 'failed';
     const look = await runWindows({ action: 'inspect', expected: b.expected, deps: b.deps });
     const r = await runWindows({ action: 'erase', method: BLOCK, expected: { ...b.expected, otherUnits: look.units[BLOCK] }, deps: b.deps });
-    if (runs) assert.equal(r.ok, true, r.error);
+    if (runs) assert.deepEqual([r.ok, r.error, r.readBackGap], [false, null, 'none']);
     else {
       assert.match(r.error, /another logical unit of this drive \(disk 4\): refusing: the partitions/);
       assert.deepEqual(changing(b.log), []);
@@ -584,7 +584,7 @@ test('win32: settling a new sanitize holds the other units that are sanitizing o
   assert.equal(first.stillRunning, true, first.error);
   b.state.others[0].sanitize = 'running';
   const later = await runWindows({ action: 'settle', expected: b.expected, deps: b.deps });
-  assert.equal(later.ok, true, later.error);
+  assert.deepEqual([later.ok, later.error, later.readBackGap], [false, null, 'none']);
 });
 
 // ---- the page ----
@@ -742,8 +742,6 @@ test('win32: a list that is unread for another reason by the start is not covere
   };
   const before = changing(b.second.log).length;
   const r = await b.cli(args);
-  // The tool marks its own process as failed for a refused erase.
-  process.exitCode = 0;
   assert.match(r.error, /cannot be read now, and the confirmation did not say so/);
   assert.equal(changing(b.second.log).length, before);
   await end();

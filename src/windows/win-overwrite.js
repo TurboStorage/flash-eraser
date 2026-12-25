@@ -108,16 +108,16 @@ public static class FlashEraserOverwrite {
     return -1;
   }
   public static int Pass = 1, Passes = 1;
-  static long FirstMismatch(IntPtr buf, int bytes, ulong seed, long firstBlock) {
-    int words = bytes / 8; long baseWord = firstBlock * 512;
+  static long FirstMismatch(IntPtr buf, int bytes, ulong seed, long offset) {
+    int words = bytes / 8; long baseWord = offset / 8;
     Marshal.Copy(buf, Words, 0, words);
-    for (int k = 0; k < words; k++) if ((ulong)Words[k] != Mix(seed ^ (ulong)(baseWord + k))) return firstBlock * 4096 + (long)k * 8;
+    for (int k = 0; k < words; k++) if ((ulong)Words[k] != Mix(seed ^ (ulong)(baseWord + k))) return offset + (long)k * 8;
     return -1;
   }
   public static long Written; public static string ProgressPath, StopPath; public static bool Stopped;
   // True once the stop file exists. Checked between chunks, so a stop never cuts a write in half.
   public static bool StopNow() { if (!Stopped && StopPath != null && File.Exists(StopPath)) Stopped = true; return Stopped; }
-  // Writes the pattern over [0, size). size must be a multiple of 4096 and of the sector size.
+  // Writes the pattern over [0, size). size must be a multiple of the sector size (512 bytes or more).
   public static void WriteAll(int disk, long size, ulong seed) { WriteAll(disk, size, seed, null); }
   public static void WriteAll(int disk, long size, ulong seed, byte[] pattern) {
     if (pattern != null) PrepareTile(pattern);
@@ -155,7 +155,7 @@ public static class FlashEraserOverwrite {
           int n = (int)Math.Min(CHUNK, len - done); int r;
           Chk(ReadFile(h, buf, n, out r, IntPtr.Zero), "read at " + (offset + done));
           if (r != n) throw new IOException("short read at " + (offset + done));
-          long m = pattern != null ? FirstMismatchPattern(buf, n, offset + done) : FirstMismatch(buf, n, seed, (offset + done) / 4096); if (m >= 0) return m;
+          long m = pattern != null ? FirstMismatchPattern(buf, n, offset + done) : FirstMismatch(buf, n, seed, offset + done); if (m >= 0) return m;
           done += n; if (done < len && StopNow()) return -1;
           if (ProgressPath != null && len > CHUNK && (done % (256L << 20)) == 0)
             File.WriteAllText(ProgressPath, "{\"phase\":\"verify\",\"verified\":" + done + ",\"of\":" + len + "}");
@@ -270,10 +270,12 @@ ${identityPs(diskNumber, b64(diskSerial), { expected })}
 ${refusalPs(diskNumber)}
   $o.volumes = $vols; $o.steps += 'disk re-read and checks passed'
 ${bindDiskPs(diskNumber, diskSerial)}
+  if ($d.BusType -eq 'NVMe') {  # no other drive has this log
 ${selfTestGatePs(diskNumber)}
+  }
   $size = [long]$d.Size; $sector = [int]$d.LogicalSectorSize
   $o.size = $size; $o.logicalSectorSize = $sector
-  if ($size -le 0 -or ($size % 4096) -ne 0 -or ($size % $sector) -ne 0) { throw "refusing: disk size $size is not a multiple of 4096 and the sector size $sector" }
+  if ($size -le 0 -or $sector -lt 512 -or ($size % $sector) -ne 0) { throw "refusing: disk size $size is not a multiple of the sector size $sector" }
   Send-Live 'lock'
   $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
   if ($err) { $o.refused = $err; throw "lock failed: $err" }
@@ -337,7 +339,7 @@ ${onHandle}
     $edge = [Math]::Min([long]64MB, $size)
     $m = [FlashEraserOverwrite]::Verify(${diskNumber}, 0, $edge, $seed, $pat); if ($m -ge 0) { $bad += $m }
     $m = [FlashEraserOverwrite]::Verify(${diskNumber}, $size - $edge, $edge, $seed, $pat); if ($m -ge 0) { $bad += $m }
-    $blocks = [long]($size / 4096); $rng = New-Object System.Random
+    $blocks = [long][Math]::Floor($size / 4096); $rng = New-Object System.Random
     for ($i = 0; $i -lt ${samples}; $i++) {
       $blk = [long][Math]::Floor($rng.NextDouble() * $blocks)
       $m = [FlashEraserOverwrite]::Verify(${diskNumber}, $blk * 4096, 4096, $seed, $pat); if ($m -ge 0) { $bad += $m; if ($bad.Count -ge 50) { break } }
@@ -368,7 +370,7 @@ export function withCapacity(r) {
       bytesScanned: c.BytesRead, firstUnreadable: c.FirstUnreadable ?? -1, unreadableChunks: c.UnreadableChunks ?? 0, stopReason: c.StopReason ?? null, writeFailedAt: r.writeFailedAt ?? null }),
     unreadableSectors: c.UnreadableSectors, scanSeconds: c.Seconds, bytesScanned: c.BytesRead };
   const { capacityScan, capacitySamples, ...rest } = r;
-  return { ...rest, capacity, mismatches: capacity.mismatchBlocks, ok: r.ok !== false && !r.error && capacity.ok, steps: [...(r.steps ?? []), `capacity check: ${capacity.verdict}: ${capacity.summary}`] };
+  return { ...rest, capacity, mismatches: capacity.mismatchBlocks, ok: r.ok === true && !r.error && capacity.ok, steps: [...(r.steps ?? []), `capacity check: ${capacity.verdict}: ${capacity.summary}`] };
 }
 
 export function summarize(r) {

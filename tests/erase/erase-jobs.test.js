@@ -92,7 +92,7 @@ test('job.state comes from the claim: passed only for logical-verified; status a
   const cases = [
     [{ sent: true, ok: true, verified: 'sample', mismatches: 0 }, 'passed', 'logical-verified', /Logical erase verified \(sampled\)/],
     [{ sent: true, ok: true, verified: 'full', mismatches: 0 }, 'passed', 'logical-verified', /every block read back/],
-    [{ sent: true, ok: true }, 'failed', 'completed-unverified', /not verified/],
+    [{ sent: true, ok: true }, 'not-checked', 'completed-unverified', /not verified/],
     [{ sent: true, ok: false, verified: 'sample', mismatches: 4 }, 'failed', 'failed', /ERASE FAILED/],
     [{ sent: null, ok: false, error: 'helper lost' }, 'unknown', 'unknown', /ERASE STATE UNKNOWN/],
     [{ sent: false, ok: false, error: 'lock refused' }, 'not-started', 'not-started', /Erase not started/],
@@ -183,7 +183,7 @@ test('guided TCG: ComID from discovery, PSID required and passed to the executor
   const calls = [];
   const planT = () => ({ methods: [{ method: 'tcg-psid-revert', label: 'PSID revert', assurance: 'purge', available: true, blockers: [] }, { method: 'tcg-revert-msid', label: 'MSID revert', assurance: 'purge', available: true, blockers: [] }] });
   const r = createJobRunner({ platform: 'win32', query: async () => tcgInfo, plan: planT, isAdmin: async () => true, tmp: '/tmp', runDir: (id) => `C:\\ProgramData\\FlashEraser-run-${id}`, readText: async () => '{}',
-    executors: { tcg: async (...a) => { calls.push(a); return { sent: true, ok: true, steps: ['Revert completed (status SUCCESS)'], verify: { passed: true } }; } } });
+    executors: { tcg: async (...a) => { calls.push(a); return { sent: true, ok: true, steps: ['Revert completed (status SUCCESS)'], verify: { passed: true, samples: 67 } }; } } });
   const C = 'Test SSD 2TB SSDTEST0000000000001';
   assert.match((await r.start({ device, methodId: 'tcg-psid-revert', ...shown(device) })).error, /PSID printed on the drive label/);
   const { jobId } = await r.start({ device, methodId: 'tcg-psid-revert', ...shown(device), psid: ' SECRETPSID-0001 ' });

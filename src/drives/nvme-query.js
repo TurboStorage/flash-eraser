@@ -81,7 +81,8 @@ export const vendorLogQueries = (ids, length = 4096) => ids.map(id => [length ==
 export function windowsQueryScript(diskNumber, list = WINDOWS_QUERIES) {
   if (!Number.isSafeInteger(diskNumber) || diskNumber < 0 || diskNumber > 4096) throw new RangeError('invalid disk number');
   if (!list.every(q => /^[a-zA-Z0-9:]+$/.test(q[0]) && q.slice(1).every(Number.isSafeInteger) && [1, 2, 3].includes(q[3]))) throw new RangeError('invalid query list');
-  const queries = list.map(q => `@('${q[0]}',${q.slice(1).join(',')})`).join(',');
+  // The comma in front keeps a list of one query a list: PowerShell takes @(@(1,2)) for @(1,2).
+  const queries = list.map(q => `,@('${q[0]}',${q.slice(1).join(',')})`).join(' + ');
   return `$ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
 ${NVME_QUERY_CSHARP}

@@ -1,5 +1,6 @@
 // Pure evidence assessment only: this module cannot perform device operations.
 import { duration } from './erase-notes.js';
+import { gapText, readBackGap, unreadNote } from './read-back.js';
 
 const outcomes = new Set(['completed', 'failed', 'incomplete', 'interrupted']);
 const checks = new Set(['passed', 'failed', 'not_performed']);
@@ -75,10 +76,14 @@ const BANNER = {
   stopped: 'STOPPED on request; the erase is NOT complete',
   unverified: 'Command completed; not verified',
   stillRunning: 'Sanitize still running in the drive: keep it powered. The result is not known yet',
+  partial: 'Command completed; partly checked: the drive returned no data for some blocks',
+  none: 'Command completed; not checked: the drive returned no data for any sampled block',
+  noBlocks: 'Command completed; not checked: there was no read-back',
+  noCompare: 'Command completed; partly checked: there were no test blocks to compare with',
   sampled: 'Logical erase verified (sampled)',
   full: 'Logical erase verified (every block read back)',
 };
-const TONE = { 'not-run': 'warn', 'not-started': 'warn', 'not-started-changed': 'fail', unknown: 'fail', failed: 'fail', 'completed-unverified': 'warn', 'logical-verified': 'ok' };
+const TONE = { 'not-run': 'warn', 'not-started': 'warn', 'not-started-changed': 'fail', unknown: 'fail', failed: 'fail', 'completed-unverified': 'warn', 'partly-checked': 'warn', 'not-checked': 'warn', 'logical-verified': 'ok' };
 
 // Route family from the plan's method id (not result.method: the TCG executor names its methods
 // differently).
@@ -121,11 +126,13 @@ const posInt = (v) => Number.isSafeInteger(v) && v > 0;
 // The read-back the run recorded: { passed, coverage: 'sampled'|'full', detail } or null when none.
 export function readBackOf(route, r) {
   if (r?.verify && typeof r.verify === 'object') {
-    const v = r.verify;
-    const detail = v.passed === true
-      ? `read-back: markers left ${v.markersLeft ?? '?'}, partition signatures ${Array.isArray(v.signatures) ? v.signatures.length : '?'}, ${v.samples ?? '?'} sampled blocks${v.expect && v.expect !== 'any' && !(v.patternOff > 0) ? ` read as ${v.expect}` : ' free of the marker'}${v.dataSamples > 0 ? `, old data gone from ${v.dataSamples - (v.dataSurvived ?? 0)} of ${v.dataSamples} data samples` : ''}${v.notReturned > 0 ? `; the drive returned no data for ${v.notReturned} of the reads until those blocks are written again` : ''}`
-      : `read-back failed: ${v.error ?? `markers left ${v.markersLeft ?? '?'}, signatures ${Array.isArray(v.signatures) ? v.signatures.join(', ') || 'none' : '?'}, samples off ${v.samplesOff ?? '?'}${v.dataSurvived > 0 ? `, old data still readable in ${v.dataSurvived} of ${v.dataSamples} data samples` : ''}`}`;
-    return { passed: v.passed === true, coverage: 'sampled', detail };
+    // A pass without samples is a check that did not run.
+    const v = r.verify, passed = v.passed === true && v.samples > 0, unread = unreadNote(v), gap = readBackGap(v);
+    if (gap) return { passed: false, gap, coverage: 'sampled', detail: `read-back ${gapText(v)}; in what was read: no test block, no partition signature${v.dataSamples > 0 ? ', none of the old data that was compared' : ''}${unread ? `; ${unread}` : ''}` };
+    const detail = passed
+      ? `read-back: markers left ${v.markersLeft ?? '?'}, partition signatures ${Array.isArray(v.signatures) ? v.signatures.length : '?'}, ${v.samples ?? '?'} sampled blocks${v.expect && v.expect !== 'any' && !(v.patternOff > 0) ? ` read as ${v.expect}` : ' free of the marker'}${v.dataSamples > 0 ? `, old data gone from ${v.dataSamples - (v.dataSurvived ?? 0)} of ${v.dataSamples} data samples` : ''}${unread ? `; ${unread}` : ''}`
+      : `read-back failed: ${v.error ?? (v.passed === true ? 'no sampled block was read' : null) ?? `markers left ${v.markersLeft ?? '?'}, signatures ${Array.isArray(v.signatures) ? v.signatures.join(', ') || 'none' : '?'}, samples off ${v.samplesOff ?? '?'}${v.dataSurvived > 0 ? `, old data still readable in ${v.dataSurvived} of ${v.dataSamples} data samples` : ''}`}`;
+    return { passed, coverage: 'sampled', detail };
   }
   if (route === 'overwrite' && typeof r?.verified === 'string' && typeof r.mismatches === 'number') {
     const capacityMode = r.verified === 'capacity' || /every block, capacity check$/.test(r.verified);
@@ -249,7 +256,7 @@ export function claimFromResult({ method, result, planEvidence = null } = {}) {
   // An ATA Sanitize whose final status is not known (timed out, or no SANITIZE STATUS EXT reading) may still be running.
   if (route === 'ata-sanitize' && state === 'sent' && (r.timedOut === true || !finalStatusKnown(r))) return out('unknown', BANNER.unknown, { evidence: ['the final SANITIZE STATUS EXT was not read, or the command timed out'] });
   // A read-back that ran and found old data is a failure, whether or not the end was observed.
-  if (route === 'scsi-sanitize' && state === 'sent' && (r.timedOut === true || !scsiFinalKnown(r)) && !(r.verify?.passed === false && !r.verify.error)) return out('unknown', BANNER.unknown, { evidence: ['the end of the SCSI SANITIZE was not read'] });
+  if (route === 'scsi-sanitize' && state === 'sent' && (r.timedOut === true || !scsiFinalKnown(r)) && !(r.verify?.passed === false && !r.verify.error && !readBackGap(r.verify))) return out('unknown', BANNER.unknown, { evidence: ['the end of the SCSI SANITIZE was not read'] });
   if (state === 'unclassified') return out('unknown', BANNER.unclassified, { evidence: [`command state recorded as ${JSON.stringify(r.commandState)}`] });
   if (state === 'unknown') return out('unknown', BANNER.unknown, { evidence: [r.error ? `cause: ${r.error}` : 'command state unknown'] });
   if (state === 'not-sent' || state === 'refused') {
@@ -263,6 +270,16 @@ export function claimFromResult({ method, result, planEvidence = null } = {}) {
   }
   // state === 'sent'
   const rb = readBackOf(route, r);
+  // The drive ended the erase without a failure but refused reads: neither passed nor failed.
+  if (rb?.gap && !r.error && !r.stopped) {
+    const none = rb.gap === 'none';
+    return out(none ? 'not-checked' : 'partly-checked', BANNER[rb.gap], { readBack: rb, evidence: [completionEvidence(route, r), rb.detail], missing: ['a read of the blocks that returned no data', 'state of the flash itself'], why: none ? 'no sampled block returned data' : 'some of the blocks returned no data' });
+  }
+  // It completed, and there were no test blocks to look for: the flow says so itself.
+  if (!rb && r.readBackGap && !r.error && !r.stopped) {
+    const none = r.readBackGap === 'none', c = r.contentsCheck;
+    return out(none ? 'not-checked' : 'partly-checked', none ? BANNER.noBlocks : BANNER.noCompare, { evidence: [completionEvidence(route, r), ...(c ? [`read without a comparison: ${c.samples} sampled blocks, ${c.samplesOff} off, partition signatures ${c.signatures.length}`] : [])], missing: ['a read-back of test blocks', 'state of the flash itself'], why: 'no test blocks were written before the erase' });
+  }
   if (r.ok !== true || rb?.passed === false) return out('failed', r.stopped ? BANNER.stopped : BANNER.failed, { readBack: rb, evidence: [completionEvidence(route, r), ...(rb ? [rb.detail] : []), ...(r.error ? [`error: ${r.error}`] : [])] });
   if (!rb) return out('completed-unverified', BANNER.unverified, { evidence: [completionEvidence(route, r)], missing: ['logical read-back'] });
   const evidence = [completionEvidence(route, r), rb.detail];

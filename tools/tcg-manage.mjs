@@ -87,6 +87,8 @@ export async function readPasswords(needs, { secrets = takeEnvSecrets(), stdin =
 }
 
 // deps: inspect(serial) -> { device, controller, id: { model, serial }, comId, tcg, blockers } and transport(controller).
+export const failed = (r) => !r.dryRun && (Boolean(r.refused?.length) || r.ok !== true);
+
 export async function main(argv, { platform = process.platform, out = console.log, note = console.error, env = process.env, deps = {} } = {}) {
   const secrets = takeEnvSecrets(env); // before inspect starts nvme-cli
   const a = parseArgs(argv), spec = ACTIONS[a.action];
@@ -127,5 +129,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

@@ -128,7 +128,7 @@ function checkEnd(b, report, where) {
   if (report.ok) {
     assert.ok(b.sim.completed >= 1 && b.sim.state === 'idle' && b.sim.markersLeft() === 0, `${where}: false success`);
   } else {
-    assert.ok(report.nextActions.length && (report.instructions || report.error), `${where}: the operator is not told what to do (${report.result})`);
+    assert.ok((report.nextActions.length || report.readBackGap) && (report.instructions || report.error), `${where}: the operator is not told what to do (${report.result})`);
   }
 }
 
@@ -168,7 +168,7 @@ test('every power cut and app crash, before, during and after every call of ever
             if (!report.ok && report.nextActions.includes('run-again') && b.sim.state !== 'running' && b.sim.actions.includes(2)) {
               b.sim.failNext = false;
               const next = (await erase()(b.adapter())).report;
-              assert.equal(next.ok, true, `${where}: the new erase did not succeed: ${next.error}`);
+              assert.equal(next.ok || next.readBackGap != null, true, `${where}: the new erase did not succeed: ${next.error}`);
               restarted++;
             }
           }

@@ -29,7 +29,7 @@ test('pattern blocks differ by seed and position, and are 4 KiB', () => {
 
 test('script order: checks, lock, dismount, offline, write, verify, unlock/online; inputs validated', () => {
   const s = overwriteScript(1, { ...IDS, seed: 123n });
-  const order = ['Get-Disk -Number 1', 'refusing: system or boot disk', 'not a multiple of 4096', '[FlashEraserPrep]::LockAll', 'DismountAll()', 'SetOffline(1, $true)',
+  const order = ['Get-Disk -Number 1', 'refusing: system or boot disk', 'not a multiple of the sector size', '[FlashEraserPrep]::LockAll', 'DismountAll()', 'SetOffline(1, $true)',
     '[FlashEraserOverwrite]::WriteAll(1, $size, $p.seed, $p.pattern)', '[FlashEraserOverwrite]::Verify(1, 0, $edge, $seed, $pat)', '[FlashEraserPrep]::UnlockAll()', 'SetOffline(1, $false)'];
   let at = 0;
   for (const k of order) { const i = s.indexOf(k, at); assert.ok(i >= 0, `missing or out of order: ${k}`); at = i; }

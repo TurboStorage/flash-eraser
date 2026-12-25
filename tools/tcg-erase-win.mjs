@@ -37,6 +37,9 @@ export function parseArgs(argv) {
   return a;
 }
 
+// Anything but a preview without blockers or a passed run ends with 1.
+export const failed = (r) => !r.dryRun && r.ok !== true;
+
 export async function main(argv, { platform = process.platform, out = console.log, env = process.env, note = console.error, deps = {} } = {}) {
   if (platform !== 'win32') throw new Error('Windows only');
   const a = parseArgs(argv);
@@ -78,5 +81,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).then((r) => { if (r?.ok === false) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

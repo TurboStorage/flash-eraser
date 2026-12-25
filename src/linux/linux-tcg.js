@@ -47,6 +47,7 @@ import { shQuote } from '../drives/identifiers.js';
 import path from 'node:path';
 import { inspect, nvmeRunner, controllerScopeBlockers, holdExclusive, markerLbas, sampleLbas, readArgs, writeArgs, flushArgs, nvmeCliMajor } from '../erase/erase-exec.js';
 import { linuxInUse } from '../erase/target-prep.js';
+import { readBackPassed } from '../erase/read-back.js';
 import { stripNvmeCliBanner, decodeLevel0 } from '../tcg/tcg.js';
 import { tcgRevert, baseComId, FLOWS, PSID_RE } from '../tcg/tcg-erase.js';
 import { classifyRevert, recordingTransport } from '../windows/win-tcg.js';
@@ -58,6 +59,7 @@ import { chooseMark } from './linux-at-work.js';
 import { nvmeChange } from './linux-recheck.js';
 import { pinDevices } from './linux-pin.js';
 import { discover } from '../drives/devices.js';
+import { toolCommand } from '../server/tool-command.js';
 
 export { nvmeCliMajor };
 export const sendArgs = (controller, comId, len, file = null) => ['security-send', controller, '--secp=1', `--spsp=${comId}`, `--tl=${len}`, ...(file ? [`--file=${file}`] : [])];
@@ -131,7 +133,8 @@ function blockIo(st, nvme) {
 async function readBackCheck(io, jobId, markers, total) {
   const v = { passed: false, markersLeft: 0, signatures: [], samplesOff: 0, samples: 0, expect: 'any', readErrors: [] };
   const tag = Buffer.from(`FLASH-ERASER-MARKER ${jobId} `, 'ascii');
-  for (const lba of sampleLbas(total)) {
+  const planned = sampleLbas(total);
+  for (const lba of planned) {
     let data; try { data = await io.read(lba); } catch (e) { v.readErrors.push(`LBA ${lba}: ${firstLine(e)}`); continue; }
     v.samples++;
     if (markers.includes(lba)) { if (data.equals(tcgMarker(jobId, lba, data.length))) v.markersLeft++; }
@@ -139,8 +142,9 @@ async function readBackCheck(io, jobId, markers, total) {
     if ((lba === 1 || lba === total - 1) && data.subarray(0, 8).toString('latin1') === 'EFI PART') v.signatures.push(`GPT header at LBA ${lba}`);
     if (lba === 0 && data.length >= 512 && data[510] === 0x55 && data[511] === 0xaa) v.signatures.push('MBR signature at LBA 0');
   }
-  v.passed = !v.readErrors.length && v.markersLeft === 0 && !v.signatures.length && v.samplesOff === 0;
   if (v.readErrors.length) v.error = `read errors: ${v.readErrors.join('; ')}`;
+  else if (!v.samples || !markers.every((lba) => planned.includes(lba))) v.error = 'not checked: no block, or not every test block, was read';
+  v.passed = readBackPassed(v, planned.length);
   return v;
 }
 
@@ -270,7 +274,7 @@ export function revertTextLinux(r) {
   const err = r.error ?? 'refused';
   const where = `at LBA ${(r.markers ?? []).join(', ') || '?'}`;
   const notRestored = `Three test blocks (${where}) were overwritten and could NOT be restored${r.restoreError ? ` (${r.restoreError})` : ''}. Saved originals: ${r.savedBlocks ?? 'unavailable'}.`;
-  const status = `sudo node tools/tcg-erase.mjs --serial ${shQuote(r.serial)} --status`;
+  const status = `${toolCommand('tcg-erase.mjs', { root: true })} --serial ${shQuote(r.serial)} --status`;
   const thenRestore = r.jobId && r.savedBlocks ? `, then --restore-markers ${r.jobId} if it shows nothing changed (saved originals: ${r.savedBlocks})` : '';
   if (r.commandState === 'sent') return 'Revert completed (status SUCCESS)';
   if (r.commandState === 'unknown') return `Revert state UNKNOWN: ${err}. The drive may or may not have removed its data. Nothing more was written. Do not mount or write to ${r.device} until its state is read: ${status}${thenRestore}.`;
@@ -535,7 +539,7 @@ export async function tcgStatusLinux(serial, request = {}) {
 }
 
 function restoreCommandFor(serial, jobId) {
-  return `sudo node tools/tcg-erase.mjs --serial ${shQuote(serial)} --restore-markers ${shQuote(jobId)} --execute --confirm ${CONFIRM_WORD}`;
+  return `${toolCommand('tcg-erase.mjs', { root: true })} --serial ${shQuote(serial)} --restore-markers ${shQuote(jobId)} --execute --confirm ${CONFIRM_WORD}`;
 }
 
 // The saved-blocks file is input from disk: every field the restore relies on is checked against the

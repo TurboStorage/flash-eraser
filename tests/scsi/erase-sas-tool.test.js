@@ -1,7 +1,7 @@
 // The SAS command line tool over the simulated drive: preview by default, the confirmation and how a drive is named.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findDrive, main, parseArgs } from '../../tools/erase-sas.mjs';
+import { failed, findDrive, main, parseArgs } from '../../tools/erase-sas.mjs';
 import { SERIAL, linuxBench, winBench } from '../kits/scsi-layer-test-kit.js';
 
 const quiet = { out: () => {}, note: () => {} };
@@ -19,6 +19,18 @@ for (const [platform, bench, extra] of [['linux', linuxBench, []], ['win32', win
     assert.equal(b.sim.sanitizeCommands, 0);
     const r = await call(['--action', 'erase', '--method', 'scsi-sanitize-block', '--execute', '--confirm', 'ERASE']);
     assert.equal(r.ok, true, r.error);
+  });
+}
+
+for (const [platform, bench, extra] of [['linux', linuxBench, []], ['win32', winBench, ['--disk', '3']]]) {
+  test(`${platform}: settle ends with 0 only for a job that completed and passed its read-back`, async (t) => {
+    const act = async (b, ...args) => { const r = await main(['--serial', SERIAL, ...extra, ...args], { platform, find: listed(b), deps: b.deps, ...quiet }); return { r, code: failed(r, args.includes('--execute')) ? 1 : 0 }; };
+    const go = ['--execute', '--confirm', 'ERASE'], b = bench(t);
+    assert.equal((await act(b, '--action', 'settle', ...go)).code, 1, 'no job on this drive');
+    assert.equal((await act(b, '--action', 'erase', '--method', 'scsi-sanitize-block', ...go)).code, 0);
+    const again = await act(b, '--action', 'settle', ...go);
+    assert.equal(again.r.ok, true, again.r.error); assert.equal(again.code, 0, 'the passed job is repeated as it ended');
+    assert.equal(b.sim.sanitizeCommands, 1, 'settle sends no erase');
   });
 }
 

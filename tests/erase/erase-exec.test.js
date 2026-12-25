@@ -198,6 +198,18 @@ test('CLI is Linux only and validates arguments', async () => {
   assert.equal(r.action, 'preview');
 });
 
+test('CLI erase: a completed erase is read back at once; only a passed read-back ends with 0', async () => {
+  const { failed } = await import('../../tools/erase.mjs');
+  const go = ['--serial', SERIAL, '--action', 'erase', '--method', 'sanitize-block', '--execute', '--confirm', 'ERASE'];
+  const run = async (change = (f) => f) => { const f = change(fakeDrive({ sanicap: 2, sanitize: {} })); return { f, r: await main(go, { platform: 'linux', out: () => {}, note: () => {}, deps: f.deps }) }; };
+  const good = await run();
+  assert.equal(good.r.readBack.result, 'pass'); assert.ok(good.r.readBack.samples.length > 0); assert.equal(failed(good.r), false); assert.match(good.r.result, /read-back: pass$/);
+  const unread = await run((f) => { const real = f.deps.nvme; let sent = false; f.deps.nvme = async (args, o) => { if (args[0] === 'sanitize') sent = true; if (sent && args[0] === 'read') throw new Error('read failed'); return real(args, o); }; return f; });
+  assert.equal(unread.r.sent, true); assert.equal(failed(unread.r), true); assert.match(unread.r.readBack.result, /not checked|fail/);
+  const refused = await run((f) => { f.dev.system = true; return f; });
+  assert.equal(refused.r.sent, false); assert.equal(failed(refused.r), true); assert.equal(refused.r.readBack, undefined); assert.equal(refused.f.calls.filter((c) => c[0] === 'sanitize').length, 0);
+});
+
 test('verdict follows the erased pattern the drive reports', async () => {
   const { verdict, erasedByte } = await import('../../src/erase/erase-exec.js');
   assert.equal(erasedByte('zeroes'), 0); assert.equal(erasedByte('ones'), 0xff); assert.equal(erasedByte('not reported'), null);
@@ -601,7 +613,7 @@ test('server on Linux: the job is planned with the controller path, runs through
       const inv = await (await fetch(`${b}/api/devices`, { headers: { 'X-Flash-Eraser-Request': 'devices' } })).json();
       const r = await fetch(`${b}/api/erase`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json', 'X-Flash-Eraser-Session': CODE }, body: JSON.stringify({ snapshot: inv.snapshotId, device: f.dev.id, method: 'sanitize-block', confirm: 'ERASE', expected: driveIdentity(f.dev, SERIAL) }) });
       const body = await r.json();
-      if (!root) { assert.equal(r.status, 403); assert.match(body.error, /sudo node src\/server\/server\.js --allow-erase/); assert.equal(sent(f, 'write'), 0); continue; }
+      if (!root) { assert.equal(r.status, 403); assert.match(body.error, /sudo sh start-linux\.sh --allow-erase/); assert.equal(sent(f, 'write'), 0); continue; }
       assert.equal(r.status, 202, body.error);
       let st; for (let i = 0; i < 400; i++) { st = await (await fetch(`${b}/api/erase/job?id=${body.jobId}`, { headers: H })).json(); if (st.state !== 'running') break; await new Promise((res) => setTimeout(res, 5)); }
       assert.equal(st.state, 'passed', st.result?.result); assert.equal(sent(f, 'sanitize'), 1);

@@ -13,7 +13,7 @@ test('stage lines are read, anything else is ignored, and the result is the JSON
   assert.equal(parseLive(line('erase', 5)).stage, 'erase');
   for (const bad of ['@@{', '@@{"stage":"other","at":"2026-01-01T00:00:00Z"}', '@@{"stage":"erase","at":"x"}', '{"ok":true}', null]) assert.equal(parseLive(bad), null);
   assert.deepEqual(resultJson(`${line('check', 0)}\r\n{"ok":true}\r\n${line('finish', 9)}\r\n`), { ok: true });
-  assert.deepEqual(parseChecks('m:4096:1 s:8192:0 d:0:1 junk x:1:1'), { m: [[4096, true]], s: [[8192, false]], d: [[0, true]] });
+  assert.deepEqual(parseChecks('m:4096:1 s:8192:0 d:0:1 s:12288:2 s:1:3 junk x:1:1'), { m: [[4096, true]], s: [[8192, false], [12288, false, true]], d: [[0, true]] });
 });
 
 test('runLive passes each stage on as it arrives, also when a line comes in pieces; a failing listener changes nothing', async () => {
@@ -79,13 +79,25 @@ test('live view: the read-back box agrees with the read-back step', async () => 
 
 test('live view: a job that did not pass marks the step it stopped at; failed read-back blocks are counted', async () => {
   const p = await loadPanel('erase-live-ui.js'), root = p.q('#erase-live'), view = p.ctx.window.flashEraserLive;
-  const checks = { m: [[4096, true], [8192, false]], s: [[0, false]], d: [], patternRequired: false };
+  const checks = { m: [[4096, true], [8192, false]], s: [[0, false, true], [4096, true]], d: [], patternRequired: false, expect: 'zeros' };
   view.render(job({ state: 'failed', finishedAt: at(20), live: { stages: stages(['check', 1], ['lock', 2], ['mark', 3], ['erase', 4], ['verify', 16], ['finish', 18]), checks } }));
   assert.match(textOf(root), /✖ Read back/); assert.match(textOf(root), /✖ 1 of 2/); assert.match(textOf(root), /other bytes, allowed after a crypto erase/); assert.ok(!/Done/.test(textOf(root)));
   view.render(job({ id: 'K', state: 'unknown', method: 'overwrite', finishedAt: at(9), live: { stages: stages(['check', 1], ['lock', 2], ['write', 3]) } }));
   assert.match(textOf(root), /\? Write/); assert.match(textOf(root), /– Read back not run/);
   view.render(job({ id: 'L', state: 'failed', method: 'overwrite', finishedAt: at(9), result: { stopped: 'write', written: 256e9 }, live: { stages: stages(['check', 1], ['lock', 2], ['write', 3], ['finish', 8]) } }));
   assert.match(textOf(root), /Stopped/); assert.match(textOf(root), /■ Write/); assert.match(textOf(root), /256\.0 GB of 512\.0 GB written/);
+});
+
+test('live view: samples are called expected only where the pattern is known; other bytes are never ticked as right', async () => {
+  const p = await loadPanel('erase-live-ui.js'), root = p.q('#erase-live'), view = p.ctx.window.flashEraserLive;
+  const steps = stages(['check', 1], ['lock', 2], ['mark', 3], ['erase', 4], ['verify', 16], ['finish', 18]);
+  const show = (checks) => { view.render(job({ id: `C${JSON.stringify(checks)}`, state: 'passed', finishedAt: at(20), live: { stages: steps, checks: { m: [], d: [], ...checks } } })); const svg = findAll(root, (n) => n.attrs?.['aria-label'] || n.attributes?.['aria-label']); return `${textOf(root)} ${svg.map((n) => n.attrs?.['aria-label'] ?? n.attributes?.['aria-label']).join(' ')}`; };
+  const other = show({ s: [[0, false, true], [4096, false, true]], patternRequired: false, expect: 'zeros' });
+  assert.match(other, /(?<!✔ )0 of 2/); assert.match(other, /other bytes, allowed after a crypto erase/); assert.doesNotMatch(other, /not as it should be|read as expected/);
+  const any = show({ s: [[0, true]], expect: 'any' });
+  assert.match(any, /only searched for the test block/); assert.doesNotMatch(any, /read as expected/);
+  const bad = show({ s: [[0, false], [4096, false, true]], patternRequired: false, expect: 'zeros' });
+  assert.match(bad, /✖ 0 of 2/); assert.match(bad, /not as it should be/);
 });
 
 test('live view: overwrite map counts written and read-back bytes across passes', async () => {

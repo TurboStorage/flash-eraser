@@ -58,6 +58,7 @@
     "src/erase/erase-jobs.js",
     "src/erase/erase-notes.js",
     "src/erase/erase-plan.js",
+    "src/erase/read-back.js",
     "src/erase/experimental.js",
     "src/erase/overwrite-standards.js",
     "src/erase/overwrite-stream.js",
@@ -105,6 +106,7 @@
     "src/server/server.js",
     "src/server/service-client.js",
     "src/server/session.js",
+    "src/server/tool-command.js",
     "src/server/shell-arg.js",
     "src/server/simulation-demo.js",
     "src/server/version.js",
@@ -187,6 +189,6 @@
     "koffi": "3.5.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

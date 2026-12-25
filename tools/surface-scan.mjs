@@ -28,6 +28,8 @@ export function parseArgs(argv) {
 
 const same = (a, b) => ['path', 'serial', 'model', 'size'].every(k => a[k] === b[k]);
 
+export const failed = (r) => r.status !== 'complete' || r.identityAfter !== 'unchanged';
+
 export async function main(argv, { platform = process.platform, out = console.log, deps = {} } = {}) {
   const a = parseArgs(argv);
   const path = platform === 'win32' ? `\\\\.\\PhysicalDrive${a.disk}` : typedDisk(a.device, { platform, realpath: deps.realpath });
@@ -62,5 +64,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch(e => { console.error(`Error: ${e.code === 'EPERM' || e.code === 'EACCES' ? 'needs an administrator (Windows) or root (Linux) shell' : e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch(e => { console.error(`Error: ${e.code === 'EPERM' || e.code === 'EACCES' ? 'needs an administrator (Windows) or root (Linux) shell' : e.message}`); process.exitCode = 1; });
 }

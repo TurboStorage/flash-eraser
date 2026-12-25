@@ -7,7 +7,7 @@
 //
 // Guided routes: Windows Sanitize (block/crypto/overwrite), NVMe secure erase through SCSI SANITIZE
 // (Format NVM), TCG revert, overwrite; Linux Sanitize (block/crypto/overwrite) and Format NVM through erase-exec.js, TCG
-// revert through linux-tcg.js, and overwrite (the server itself runs as root: sudo node src/server/server.js --allow-erase; only
+// revert through linux-tcg.js, and overwrite (the server itself runs as root: sudo sh start-linux.sh --allow-erase; only
 // tools/erase.mjs runs a Sanitize without root). Overwrite takes a read-back choice: sampled, every block,
 // or the capacity check (capacity-check.js; needs a standard whose last pass is random).
 export const OVERWRITE_VERIFY = Object.freeze(['sample', 'full', 'capacity']);
@@ -30,6 +30,7 @@ import { tcgSavedPathHere } from '../linux/linux-tcg.js';
 import { KEEP_POWERED, reportedDone, sanitizeEstimate, SANACT, withStall } from './erase-notes.js';
 import { createSecretDesk } from '../server/secret-desk.js';
 import { passwordForms } from '../ata/ata-secret.js';
+import { toolCommand } from '../server/tool-command.js';
 
 // SATA and SAS drives: while one of these runs, the app sends nothing else to the disk.
 const SATA_METHODS = Object.freeze(['ata-security-erase', 'ata-security-erase-enhanced', 'ata-sanitize-block', 'ata-sanitize-crypto', 'ata-sanitize-overwrite']);
@@ -113,7 +114,7 @@ function stoppedNote(rec) {
   if (!String(rec?.method ?? '').startsWith('tcg-') || !String(rec?.device?.path ?? '').startsWith('/dev/')) return STOPPED_NOTE;
   // The serial is what the drive reports and the line is meant to be pasted into a shell: both values are quoted.
   const serial = shQuote(String(rec.device.serial ?? '<serial>').trim());
-  return `The server stopped while this job ran. Read the drive again: sudo node tools/tcg-erase.mjs --serial ${serial} --status. If it shows nothing changed, sudo node tools/tcg-erase.mjs --serial ${serial} --restore-markers ${shQuote(rec.id)} previews putting the test blocks back; the preview gives the confirmation to add with --execute --confirm.`;
+  return `The server stopped while this job ran. Read the drive again: ${toolCommand('tcg-erase.mjs', { root: true })} --serial ${serial} --status. If it shows nothing changed, ${toolCommand('tcg-erase.mjs', { root: true })} --serial ${serial} --restore-markers ${shQuote(rec.id)} previews putting the test blocks back; the preview gives the confirmation to add with --execute --confirm.`;
 }
 // The steps a Linux job goes through, for the live view (the Windows list is the view's own).
 const LINUX_ROUTE = Object.freeze({ overwrite: ['check', 'write', 'verify'], erase: ['check', 'mark', 'erase', 'verify'] });
@@ -137,9 +138,9 @@ export async function recoverInterruptedJobs({ store, isAlive = ownerAlive, now 
 }
 
 // Job state from the claim (assurance.js claimFromResult is the only classifier): passed
-// only for a logical-verified result; unknown and not-started as such; everything else (failed,
-// completed but not verified, not started but the drive changed) is failed.
-const STATE_OF = { 'logical-verified': 'passed', unknown: 'unknown', 'not-started': 'not-started' };
+// only for a logical-verified result; unknown, not-started, partly-checked and not-checked as such, and a completed erase
+// without a read-back as not-checked; everything else (failed, not started but the drive changed) is failed.
+const STATE_OF = { 'logical-verified': 'passed', unknown: 'unknown', 'not-started': 'not-started', 'partly-checked': 'partly-checked', 'not-checked': 'not-checked', 'completed-unverified': 'not-checked' };
 export const jobStateOf = (claim) => STATE_OF[claim?.outcome] ?? 'failed';
 const claimSummary = (c) => (c ? { outcome: c.outcome, banner: c.banner, tone: c.tone } : null);
 
@@ -253,7 +254,7 @@ export function createJobRunner({ platform = process.platform, executors, query,
     if (!GUIDED[platform]?.includes(methodId)) return { error: `Method ${methodId} is not available as a guided job on this platform.`, status: 400 };
     const m = /^\\\\\.\\PhysicalDrive(\d+)$/.exec(device.path || '');
     if (platform === 'win32' && !m) return { error: 'Windows disk number not reported.', status: 400 };
-    if (!(await isAdmin())) return { error: platform === 'linux' ? 'Erase needs root. Start Flash Eraser with: sudo node src/server/server.js --allow-erase.' : 'Erase needs an administrator. Start Flash Eraser as administrator with --allow-erase.', status: 403 };
+    if (!(await isAdmin())) return { error: platform === 'linux' ? 'Erase needs root. Start Flash Eraser with: sudo sh start-linux.sh --allow-erase.' : 'Erase needs an administrator. Start Flash Eraser as administrator with --allow-erase.', status: 403 };
     { const taken = busy(device); if (taken) return { error: taken, status: 409 }; }
     const info = await query(device, methodId);
     const fresh = plan(device, info);
@@ -453,7 +454,7 @@ export function createJobRunner({ platform = process.platform, executors, query,
   // Interrupted records of this drive are settled once a recovery has read the drive and leaves nothing to check.
   async function resolveEarlier(job, result) {
     if (!store || job.action === 'inspect' || result.stillRunning || (result.nextActions ?? []).some((a) => a === 'settle' || a === 'wait' || a === 'read-again')) return;
-    if (job.state !== 'passed' && job.state !== 'done' && job.action !== 'settle') return;
+    if (!['passed', 'done', 'partly-checked', 'not-checked'].includes(job.state) && job.action !== 'settle') return;
     // A settle that was refused or failed did not read the drive.
     if (job.action === 'settle' && !drivesStateRead(result)) return;
     for (const r of await store.list()) {

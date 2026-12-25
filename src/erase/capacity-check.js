@@ -84,7 +84,7 @@ const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
 //   corrupt     anything else (scattered blank or wrong blocks): no capacity estimate.
 //   incomplete  the scan read less than the span (and did not stop on read errors).
 export function analyzeCapacity({ size, length = size, mismatchBlocks, firstMismatch = null, cellMismatch = [], samples = [], bytesScanned = null, firstUnreadable = -1, unreadableChunks = 0, stopReason = null, writeFailedAt = null }) {
-  const blocks = Math.floor(length / 4096), cells = cellMismatch.length, cellBytes = cells ? length / cells : length;
+  const blocks = Math.ceil(length / 4096), cells = cellMismatch.length, cellBytes = cells ? length / cells : length;
   const counts = { zeros: 0, ones: 0, unreadable: 0, alias: 0, other: 0, ok: 0 };
   for (const s of samples) counts[s.cls] = (counts[s.cls] ?? 0) + 1;
   // Mismatching areas: runs of map cells that hold mismatches, each with the classes sampled in it.
@@ -99,7 +99,7 @@ export function analyzeCapacity({ size, length = size, mismatchBlocks, firstMism
     r.classes = {}; for (const s of samples) if (s.offset >= r.start && s.offset < r.end) r.classes[s.cls] = (r.classes[s.cls] ?? 0) + 1;
     delete r.endCell;
   }
-  const aliases = samples.filter((s) => s.cls === 'alias'), good = blocks - mismatchBlocks, goodBytes = good * 4096;
+  const aliases = samples.filter((s) => s.cls === 'alias'), good = blocks - mismatchBlocks, goodBytes = Math.min(good * 4096, length);
   // Alias distances in 512-byte sectors, so a wrap at a sector (not 4 KiB) granularity gives its true period.
   const deltas = aliases.map((s) => Math.abs(s.fromByte - s.offset) / 512).filter((d) => d > 0), period = deltas.length ? deltas.reduce(gcd) * 512 : null;
   const mix = Object.entries(counts).filter(([k, v]) => v && k !== 'ok').map(([k, v]) => `${v} ${k}`).join(', ') || 'none sampled';
@@ -108,7 +108,8 @@ export function analyzeCapacity({ size, length = size, mismatchBlocks, firstMism
   const out = (verdict, summary, extra = {}) => ({ verdict, ok: verdict === 'ok', summary, ...base, ...extra });
   if (writeFailedAt != null) return out('missing', `writes fail from about byte ${writeFailedAt} of the ${size} reported (fake capacity likely)${mismatchBlocks ? `; before that, ${mismatchBlocks} block(s) read back wrong (${mix})` : ''}`, { realCapacityEstimate: writeFailedAt });
   if (stopReason && firstUnreadable >= 0) return out('missing', `reads fail from about byte ${firstUnreadable} of the ${size} reported (${unreadableChunks} unreadable chunk(s); scan stopped: ${stopReason}); fake capacity likely`, { realCapacityEstimate: firstUnreadable });
-  if (bytesScanned != null && bytesScanned < length) return out('incomplete', `the scan read ${bytesScanned} of ${length} bytes${stopReason ? ` (${stopReason})` : ''}; no verdict`);
+  if (!(length > 0) || bytesScanned == null) return out('incomplete', 'nothing was read back, or it is not known how much; no verdict');
+  if (bytesScanned < length) return out('incomplete', `the scan read ${bytesScanned} of ${length} bytes${stopReason ? ` (${stopReason})` : ''}; no verdict`);
   if (mismatchBlocks === 0) return out('ok', `all ${blocks} blocks (${length} bytes) read back the data written to them: the reported capacity is real`);
   const laterOnly = aliases.length >= 8 && aliases.every((s) => s.fromByte > s.offset), substantial = mismatchBlocks >= Math.max(16, Math.floor(blocks / 100));
   if (laterOnly && substantial) {

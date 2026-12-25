@@ -48,7 +48,7 @@ export function resolveMedia(d) {
 }
 // Firmware: Win32_DiskDrive.FirmwareRevision comes from the device's own storage descriptor and
 // follows firmware updates; Get-Disk / Get-PhysicalDisk (Storage Management) can keep an older
-// value cached (seen 2026-11-22: Get-Disk EQFM22.3 while the drive and Identify report RT5B58.1).
+// value cached: Get-Disk was seen to report the revision from before an update.
 export function resolveFirmware(d) {
   const live = clean(d.DeviceFirmware), pd = clean(d.PhysicalDiskFirmware), gd = clean(d.FirmwareVersion);
   const fw = live || pd || gd;

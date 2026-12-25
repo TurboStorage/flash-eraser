@@ -215,10 +215,10 @@ test('recordingTransport tags the Revert(Admin SP) send by its bytes, keeps no p
 });
 
 // The real helper PowerShell against in-memory fakes, fed one stdin line per request.
-function runHelper({ setup = '', input = [], size = '16MB' } = {}) {
+function runHelper({ setup = '', input = [], size = '16MB', edit = (s) => s } = {}) {
   const jobs = tempJobs();
   try {
-    const s = windowsTcgHelperScript(3, 'S', 'abcdef12-3456', { identifySerial: 'I', backupPath: join(jobs.dir, 'j.markers.json') });
+    const s = edit(windowsTcgHelperScript(3, 'S', 'abcdef12-3456', { identifySerial: 'I', backupPath: join(jobs.dir, 'j.markers.json') }));
     const ps = fixtureScript(s, { start: 'try {\n  $norm =', size, setup: `[FlashEraserSec]::Discovery = '${discoveryHex(0x07)}'\n${setup}`, after: COUNTERS_PS });
     const out = runPowerShell(ps, { input: input.map((q) => JSON.stringify(q)).join('\n') + (input.length ? '\n' : ''), allowFail: true });
     return out.trim().split(/\r?\n/).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
@@ -283,6 +283,28 @@ test('helper fixture: order (verify-unchanged, then the EndSession send and its 
   assert.equal(counters.writes, 6, '3 markers, then 3 originals');
   const sec = counters.sec, s = sec.indexOf('send');
   assert.ok(s > 0 && sec.slice(0, s).filter((x) => x === 'recv1').length >= 2, 'Discovery read at start and in verify-unchanged, before the EndSession send');
+});
+
+test('helper fixture: a running or unread self-test refuses at the start, before any write', { skip }, () => {
+  for (const [setup, re] of [['[FlashEraserNvme]::SelfTestCur = 2; [FlashEraserNvme]::SelfTestPct = 70', /extended self-test is running \(70%\); abort it first; nothing written/], ['[FlashEraserNvme]::FailSelfTest = $true', /self-test log 06h not read/]]) {
+    const { reply, counters } = runHelperCounted(`[FlashEraserNvme]::Oacs = 0x10; ${setup}`);
+    assert.equal(reply.ready, false); assert.equal(reply.commandState, 'not-sent'); assert.match(reply.error, re);
+    assert.equal(counters.writes, 0); assert.ok(!counters.prep.includes('lock'), counters.prep.join(','));
+  }
+});
+test('helper fixture: a self-test that began after the test blocks were written stops the first command; nothing goes out and the blocks are put back', { skip }, () => {
+  // The fixture's self-test starts with the first request, after the helper reported ready.
+  const input = [{ op: 'send', comId: 0x07fe, data: 'AA==' }, { op: 'verify-unchanged' }, { op: 'restore' }, { op: 'end', online: true }];
+  const [ready, sent, vu, restored, ended, counters] = runHelper({ setup: '[FlashEraserNvme]::Oacs = 0x10', input, edit: (s) => s.replace('$selfTestRead = $false', '[FlashEraserNvme]::SelfTestCur = 1; $selfTestRead = $false') });
+  assert.equal(ready.ready, true); assert.equal(ready.markersWritten, true);
+  assert.equal(sent.ok, false); assert.equal(sent.notSent, true); assert.match(sent.error, /short self-test is running \(0%\); abort it first; nothing was sent/);
+  assert.ok(!counters.sec.includes('send'), counters.sec.join(','));
+  assert.equal(vu.unchanged, true); assert.equal(restored.markersRestored, true); assert.equal(ended.nowOffline, false);
+});
+test('helper fixture: the self-test log is read before the first command only', { skip }, () => {
+  const send = { op: 'send', comId: 0x07fe, data: 'AA==' };
+  const [, first, second] = runHelper({ setup: '[FlashEraserNvme]::Oacs = 0x10', input: [send, send], edit: (s) => s.replace('$selfTestRead = $true', '$selfTestRead = $true; [FlashEraserNvme]::FailSelfTest = $true') });
+  assert.equal(first.ok, true); assert.equal(second.ok, true);
 });
 
 test('helper fixture: Locking byte changed after a send -> not unchanged, restore refused; stdin closed -> stays offline', { skip }, () => {

@@ -140,8 +140,8 @@ test('erase again from a locked drive needs ERASE, then erases with the typed pa
   const r = await w.recover('erase-again', { method: 'ata-security-erase', password: 'Typed-Pass-77', confirm: 'ERASE' });
   assert.equal(r.status, 202, r.text);
   const { st } = await w.finish(r.json.jobId);
-  // Refused reads leave no test blocks, so the claim is a completed erase that was not verified.
-  assert.deepEqual([st.result.ok, b.bench.sim.state().security, st.claim.outcome !== 'logical-verified'], [true, 'SEC1', true], JSON.stringify(st.result));
+  // Refused reads leave no test blocks, so the erase has completed and was not checked.
+  assert.deepEqual([st.state, st.result.ok, b.bench.sim.state().security, st.claim.outcome], ['not-checked', false, 'SEC1', 'not-checked'], JSON.stringify(st.result));
   assert.equal(st.certificateReady, true);
   noPassword(['Typed-Pass-77'], ...w.seen, filesText(b.root));
 });

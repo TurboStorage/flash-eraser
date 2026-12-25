@@ -27,6 +27,8 @@ export function parseArgs(argv) {
   return a;
 }
 
+export const failed = (r) => r.ok !== true;
+
 export async function main(argv, { platform = process.platform, out = console.log, scan = runLinuxScan, atWork = scan === runLinuxScan ? atWorkRefusal : () => null, find = discover, realpath } = {}) {
   if (platform !== 'linux') throw new Error('Linux only; on Windows use tools/scan-win.mjs');
   const a = parseArgs(argv), m = getMode(a.mode);
@@ -50,5 +52,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

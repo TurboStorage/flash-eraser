@@ -92,6 +92,17 @@ export function readTyped({ input = process.stdin, note = (t) => process.stderr.
   });
 }
 
+// 0 only for a read or preview that worked, a removed password (file) or an erase that completed and passed its check. A
+// check of an earlier job repeats how that one ended.
+export function failed(r) {
+  if (r.dryRun || r.preview) return Boolean(r.drive?.error);
+  if ('removed' in r) return r.removed !== true;
+  if (r.error || r.stillRunning) return true;
+  if (r.passwordRemoved === true) return false;
+  if (r.statusOnly) return r.concluded?.ok !== true || r.concluded.gap != null;
+  return r.method != null && r.ok !== true;
+}
+
 export async function main(argv, { platform = process.platform, out = console.log, note = (t) => console.error(t), show = showOnTerminal, typed = readTyped, deps = {} } = {}) {
   if (platform !== 'linux') throw new Error('Linux only');
   const a = parseArgs(argv);
@@ -142,5 +153,5 @@ export async function main(argv, { platform = process.platform, out = console.lo
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
   try { cliTemp(); } catch (e) { console.error(`Error: ${e.message}`); process.exit(1); }
-  main(process.argv.slice(2)).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((r) => { if (failed(r)) process.exitCode = 1; }).catch((e) => { console.error(`Error: ${e.message}`); process.exitCode = 1; });
 }

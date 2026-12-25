@@ -31,9 +31,13 @@ The downloads are not signed, so Windows may show a SmartScreen warning. Compare
 
 ![A running erase at 68 percent](docs/images/running.png)
 
-**It reads the drive back afterwards** and offers a certificate that says what was checked and what was not. Save it as a file before you close the app, because the app does not keep it.
+**It reads the drive back afterwards** and offers a certificate that says what was checked and what was not. Save it as a file before you close the app, because the app cannot show it again.
+
+**A copy of the certificate's data stays in the app's folder,** in `data/jobs/<job id>.json`, with the drive's serial number, the PC's name and your user name. To remove it, delete that file. Keep it while the app still offers a recovery step for the drive, because recovery needs it.
 
 ![A finished erase: all test blocks and samples read back as they should](docs/images/result.png)
+
+This is the result of a job on Windows. A job on Linux reads fewer blocks and does not compare old data.
 
 It also shows drive health and SMART data, temperature, TRIM and encryption status, runs the drive's self-test and a read-only media scan, and prepares a drive for use after an erase.
 
@@ -61,7 +65,7 @@ Node.js is included. The app listens on this computer only (127.0.0.1) and sends
 
 **Linux** (tested on Ubuntu 26.04)
 
-1. Unpack with `tar xzf`, on a file system with Linux permissions (not FAT, exFAT or NTFS).
+1. Unpack with `tar xzf`, on a file system with Linux permissions (not FAT or NTFS; on exFAT, which keeps no file owners, the app warns you).
 2. Install `nvme-cli` 2.0 or newer for NVMe drives.
 3. To look at drives: `sh start-linux.sh`. To erase: `sudo sh start-linux.sh --allow-erase`.
 4. Open the address it prints.

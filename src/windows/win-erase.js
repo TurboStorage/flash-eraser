@@ -68,6 +68,7 @@ import { manifestPathFor, ensureManifestDir, removeManifestDir, discardSavedBloc
 import { scriptLaunchArgs, writeScriptFile, removeScriptFile } from './win-script-file.js';
 import { LIVE_PS, runLive } from './win-live.js';
 import path from 'node:path';
+import { toolCommand } from '../server/tool-command.js';
 
 export const ROUTES = Object.freeze(['nvme', 'scsi', 'reinitialize']);
 // stack: win-stack.js. Anything but native, not read included, keeps the SCSI route; its script refuses on the native stack.
@@ -320,7 +321,7 @@ export function windowsEraseScript(diskNumber, method, { diskSerial, identifySer
   if (!Number.isInteger(pollSeconds) || pollSeconds < 1 || pollSeconds > 600) throw new RangeError('poll interval');
   const scsi = route === 'scsi', reinit = route === 'reinitialize';
   const sqe = submissionEntry(sanitizeCommand(method)).toString('base64');
-  const otherRoute = !scsi && !reinit && method !== 'sanitize-overwrite' ? ` Use the default route instead: node tools/erase-win.mjs --disk ${diskNumber} --method ${method} --route scsi (its own preview and confirmation).` : '';
+  const otherRoute = !scsi && !reinit && method !== 'sanitize-overwrite' ? ` Use the default route instead: ${toolCommand('erase-win.mjs')} --disk ${diskNumber} --method ${method} --route scsi (its own preview and confirmation).` : '';
   return `$ErrorActionPreference='Stop'
 ${workMarkPs(diskNumber)}
 Add-Type -TypeDefinition @'
@@ -512,7 +513,7 @@ export function notStartedText(r, what = 'Erase') {
 }
 export function unknownText(r, what = 'Erase') {
   const saved = r.markersWritten === false ? '' : ` Saved originals of the three 4 KiB test blocks: ${r.savedBlocks ?? 'unavailable'} (user data in clear text).`;
-  return `${what} state UNKNOWN: ${r.error ?? 'the result could not be classified'}. The command may have run. Nothing more was written; the disk was left offline.${saved} Next: node tools/erase-win.mjs --disk ${r.disk ?? 'N'} --status`;
+  return `${what} state UNKNOWN: ${r.error ?? 'the result could not be classified'}. The command may have run. Nothing more was written; the disk was left offline.${saved} Next: ${toolCommand('erase-win.mjs')} --disk ${r.disk ?? 'N'} --status`;
 }
 export function summarize(r) {
   // An "in progress" from an earlier read says nothing about now when the last read failed.
