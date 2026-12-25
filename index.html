@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Flash Eraser</title>
+  <link rel="icon" href="/flash-eraser.ico">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/session-ui.js" defer></script>
+  <script src="/glossary.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/monitor-ui.js" defer></script>
+  <script src="/confirm-ui.js" defer></script>
+  <script src="/erase-live-ui.js" defer></script>
+  <script src="/erase-ui.js" defer></script>
+  <script src="/drive-ui.js" defer></script>
+  <script src="/tools-ui.js" defer></script>
+  <script src="/scan-ui.js" defer></script>
+  <script src="/admin-start.js" defer></script>
+</head>
+<body>
+  <div class="workbench">
+    <a class="skip" href="#devices-heading">Skip to the device list</a>
+    <header class="topbar">
+      <div class="brand"><span class="mark" aria-hidden="true">◈</span><div><strong>Flash Eraser</strong><small>STORAGE WORKBENCH</small></div></div>
+      <div class="topbar-actions">
+        <button id="enable-erase-btn" type="button" class="btn-uac">Enable Erase Mode (UAC)</button>
+        <span class="badge">ERASE OFF</span>
+      </div>
+    </header>
+    <main>
+      <div class="heading">
+        <div><span class="eyebrow">STORAGE WORKBENCH</span><h1>Connected storage</h1><p>Inspect drive health, controller data, media scans, live telemetry, and sanitization routes.</p></div>
+        <div class="heading-actions">
+          <span id="selected-pill" class="selected-pill" hidden>No drive selected</span>
+          <button id="refresh" type="button"><span aria-hidden="true">↻ &nbsp; </span>Refresh devices</button>
+        </div>
+      </div>
+      <div class="notice" id="notice"><strong>Erase is off in this session</strong><span>You can look at drive data and health, see the erase plan, scan a drive and run its self-test. None of this changes your data. On Windows, some steps ask for administrator rights. To erase on Windows, restart as administrator. On Linux, start the app with sudo and --allow-erase. Some drives report only part of their health data.</span></div>
+      <div class="notice session-lost" id="session-wait" role="status" aria-live="polite" hidden><strong>Waiting for you: number <span id="session-check"></span></strong><span>The window where Flash Eraser runs shows a number. If it is the same, type y there and press Enter to let this page erase and change drives.</span></div>
+      <div class="notice session-lost" id="session-lost" role="alert" hidden><strong>This page cannot start or stop anything</strong><span id="session-how">It was not opened by Flash Eraser, or its address was used twice. Press Enter in the window where Flash Eraser runs to open a new page.</span><code id="session-command" hidden></code></div>
+
+      <div class="workspace-shell">
+        <aside class="drive-rail" aria-labelledby="devices-heading">
+          <div class="sectionhead">
+            <div><h2 id="devices-heading" tabindex="-1">Devices <span id="count">—</span></h2><p>By OS disk number</p></div>
+            <span class="live">LOCAL</span>
+          </div>
+          <div id="status" role="status" aria-live="polite">Discovering devices…</div>
+          <div id="devices" class="devices" role="group" aria-labelledby="devices-heading"></div>
+        </aside>
+
+        <div class="workspace-main">
+          <div class="tab-bar" role="tablist" aria-label="Workspace views">
+            <button id="tab-overview" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" type="button">Overview &amp; Health</button>
+            <button id="tab-data" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-data" tabindex="-1" type="button">Drive Data</button>
+            <button id="tab-scan" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-scan" tabindex="-1" type="button">Media Scan</button>
+            <button id="tab-monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-monitor" tabindex="-1" type="button">Monitor</button>
+            <button id="tab-tools-erase" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-tools-erase" tabindex="-1" type="button">Tools &amp; Erase</button>
+          </div>
+
+          <div id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview">
+            <section class="pane-card" aria-labelledby="details-heading">
+              <div class="sectionhead">
+                <div><h2 id="details-heading">Device overview &amp; health</h2><p>Select a device from the left rail, then run read-only health or controller queries.</p></div>
+                <div class="detail-actions">
+                  <button id="health" type="button" disabled>Query reported health</button>
+                  <button id="capabilities" type="button" disabled>Drive info &amp; erase plan</button>
+                  <button id="export" type="button" disabled>Export JSON</button>
+                  <button id="readable-report" type="button" disabled>Readable report</button>
+                </div>
+              </div>
+              <p class="overview-note">Read-only queries may wake a sleeping device. NVMe info sends read commands only (Identify, log pages, Get Features, and Security Receive for the TCG locking state); the erase plan is a dry run and sends nothing.</p>
+              <div id="health-result" role="status" aria-live="polite"></div>
+              <div id="health-table" class="structured-table-wrap"></div>
+              <div id="capabilities-table" class="structured-table-wrap"></div>
+              <details class="datasection cap-raw-summary" id="capabilities-raw-wrap" hidden>
+                <summary>Plain-text summary</summary>
+                <div id="capabilities-result" role="status" aria-live="polite"></div>
+              </details>
+              <div id="detail" class="empty"><span aria-hidden="true">◈</span><p>No device selected</p></div>
+            </section>
+          </div>
+
+          <div id="panel-data" class="tab-panel" role="tabpanel" aria-labelledby="tab-data" hidden>
+            <p id="drive-data-empty" class="tab-empty-hint">Select a drive and click <strong>Drive info &amp; erase plan</strong> in Overview &amp; Health to populate structured controller tables and raw buffers.</p>
+            <section id="drive-data" class="drivedata" aria-labelledby="drive-data-heading" hidden>
+              <div class="sectionhead">
+                <div><h2 id="drive-data-heading">Drive data <span id="drive-data-title"></span></h2><p>Structured controller, OS, and SMART tables, with collapsible raw hex for every buffer. Read-only.</p></div>
+                <div class="drivedata-actions">
+                  <button id="probe-vendor" type="button" disabled title="Reads Get Log Page for every vendor log ID C0h–FFh, including ones the drive does not list. A read, but the contents and side effects of unlisted vendor logs are undocumented.">Probe vendor logs C0h–FFh</button>
+                  <button id="export-dump" type="button" disabled>Export full dump (JSON)</button>
+                </div>
+              </div>
+              <div id="drive-data-body"></div>
+            </section>
+          </div>
+
+          <div id="panel-scan" class="tab-panel" role="tabpanel" aria-labelledby="tab-scan" hidden>
+            <p id="scan-empty" class="tab-empty-hint">Select a drive from the left rail to run a read-only media scan.</p>
+            <section id="scan-section" class="scan" aria-labelledby="scan-heading" hidden><div class="sectionhead"><div><h2 id="scan-heading">Media scan <span id="scan-title"></span></h2><p>Reads every sector and times it, finds unreadable sectors, shows what the drive holds, and can check an erase left exactly what it should. Read only; needs one administrator prompt.</p></div><div class="scan-actions"><button id="scan-start" type="button" disabled>Start scan</button><button id="scan-stop" type="button" disabled>Stop</button></div></div><div id="scan-modes" class="scan-modes" role="radiogroup" aria-label="Scan mode"></div><details class="scan-options" id="scan-options"><summary>Options</summary><div class="scan-opt-grid"><label for="scan-expect">Expect</label><select id="scan-expect"><option value="none">Anything (health scan)</option><option value="zeros">All zeros (after an erase)</option><option value="ones">All 0xFF</option><option value="pattern">Byte pattern…</option><option value="seed">Flash Eraser overwrite stream…</option></select><input id="scan-pattern" type="text" placeholder="hex, e.g. AA55" spellcheck="false" hidden><input id="scan-seed" type="text" placeholder="scanSeed from the overwrite job" spellcheck="false" hidden><label class="scan-check"><input id="scan-hash" type="checkbox" checked> Fingerprint (SHA-256)</label><label for="scan-threads">Reads in flight</label><select id="scan-threads"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select><label for="scan-samples">Sample chunks (0 = whole drive)</label><input id="scan-samples" type="number" min="0" max="100000" step="256" value="0"><label for="scan-chunk">Chunk size</label><select id="scan-chunk"><option value="1">1 MiB</option><option value="4" selected>4 MiB</option><option value="16">16 MiB</option></select><label class="scan-check"><input id="scan-reread" type="checkbox"> Re-read slow chunks (over 150 ms) twice</label></div><p class="scan-opt-help">Reads in flight: more is faster, 1 gives exact per-read latency. Chunk size: larger is faster, smaller gives a finer latency picture. Sampling reads chunks spread evenly over the drive and turns the fingerprint off.</p></details><p id="scan-status" role="status" aria-live="polite"></p><div id="scan-viz" hidden><div id="scan-tiles" class="mtiles"></div><div id="scan-charts" class="mcharts"><h3>Sector map <small>each cell is 1/2048 of the drive</small><span class="scan-view" id="scan-view" role="radiogroup" aria-label="Sector map view"><label><input type="radio" name="scan-view" value="latency" checked> Read latency</label><label><input type="radio" name="scan-view" value="content"> Content</label></span></h3><canvas id="scan-map" role="img" aria-label="Sector map: one cell per part of the drive, colored by its slowest read or by what it holds" aria-describedby="scan-map-table-note"></canvas><div id="scan-legend" class="scan-legend"></div><details class="datasection scan-map-text" id="scan-map-text"><summary>Sector map as a table</summary><p id="scan-map-table-note" class="scan-opt-help">The same map as text: one row per run of map cells next to each other that read alike. Filled in when the scan ends.</p><table id="scan-map-table" class="mtable"></table></details><p id="scan-compare-note" class="scan-note"></p><h3>Temperature during the scan (°C) <small id="scan-temp-key">from the live drive monitor</small></h3><svg id="scan-temp" height="150" role="img" aria-label="Drive temperature during the scan, with the drive's warning and critical limits"></svg><h3>Read speed over time (MB/s) <small>as Windows counts it for this disk</small></h3><svg id="scan-rate" height="150" role="img" aria-label="Read speed in megabytes per second over the time of the scan"></svg><h3>Read speed by position (MB/s)</h3><svg id="scan-speed" height="170" role="img" aria-label="Read speed in megabytes per second against position on the drive"></svg><div class="scan-two"><div><h3>Read latency (chunks)</h3><div id="scan-hist" class="shist"></div></div><div><h3>What the drive holds (4 KiB blocks)</h3><div id="scan-content" class="scontent"></div></div></div><div id="scan-tooltip" class="mtooltip" aria-hidden="true" hidden></div></div><div class="scan-foot"><button id="scan-report" type="button" disabled>Download report (JSON)</button><label class="scan-file">Compare with a saved report <input id="scan-compare" type="file" accept=".json,application/json"></label></div><div id="scan-lists"></div></section>
+          </div>
+
+          <div id="panel-monitor" class="tab-panel" role="tabpanel" aria-labelledby="tab-monitor" hidden>
+            <section id="monitor" class="monitor" aria-labelledby="monitor-heading"><div class="sectionhead"><div><h2 id="monitor-heading">Live drive monitor <span id="monitor-title"></span></h2><p>Temperature and read/write speed of the selected drive during any workload: an erase, a file copy, a benchmark. Read only.</p></div><div class="monitor-actions"><label for="monitor-interval">Every</label><select id="monitor-interval"><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option></select><label for="monitor-window">Show</label><select id="monitor-window"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="30">30 min</option><option value="0">All</option></select><button id="monitor-start" type="button" disabled>Start monitor</button><button id="monitor-stop" type="button" disabled>Stop</button><button id="monitor-export" type="button" disabled>Export CSV</button></div></div><div id="monitor-status" role="status" aria-live="polite">Select a drive, then Start monitor.</div><div id="monitor-tiles" class="mtiles"></div><div id="monitor-charts" class="mcharts"><h3>Temperature (°C) <small id="monitor-throttle-key" hidden><i class="mswatch throttle" aria-hidden="true"></i>Throttling reported by the drive</small></h3><svg id="monitor-temp" height="190" role="img" aria-label="Drive temperature over time, with the drive's warning and critical limits"></svg><h3>Speed (MB/s) <small><i class="mswatch write" aria-hidden="true"></i>Write <i class="mswatch read" aria-hidden="true"></i>Read</small></h3><svg id="monitor-speed" height="190" role="img" aria-label="Write and read speed over time in megabytes per second"></svg><div id="monitor-tooltip" class="mtooltip" aria-hidden="true" hidden></div></div><details class="datasection"><summary>Samples table (latest 30)</summary><table id="monitor-table" class="mtable"><thead><tr><th>Time</th><th>°C</th><th>Write MB/s</th><th>Read MB/s</th><th>Throttle s (total)</th></tr></thead><tbody></tbody></table></details></section>
+          </div>
+
+          <div id="panel-tools-erase" class="tab-panel" role="tabpanel" aria-labelledby="tab-tools-erase" hidden>
+            <p id="tools-erase-empty" class="tab-empty-hint">Select a drive from the left rail to access drive tools, self-tests, and erase routes.</p>
+            <section id="tools-section" class="tools" aria-labelledby="tools-heading" hidden><div class="sectionhead"><div><h2 id="tools-heading">Tools <span id="tools-title"></span></h2><p id="tools-help">TRIM, encryption and status for the selected drive, and shortcuts. The administrator read is read only.</p></div><div class="tool-buttons"><button id="tool-elevated" type="button" disabled>Read as administrator (UAC)</button><button id="tool-psid" type="button" disabled>PSID revert…</button><button id="tool-monitor" type="button" disabled>Live monitor</button></div></div><p id="tools-status" role="status" aria-live="polite"></p><div id="tools-state" class="tools-state"></div>
+<div class="drive-tools" id="st-block"><h3>Drive self-test</h3><p class="dt-help" id="st-help">The drive checks its own media and electronics in the background. A self-test does not change your data. Starting or aborting one needs one administrator prompt (UAC).</p>
+<div class="tool-buttons"><button id="st-short" type="button" disabled title="NVMe short self-test: about 2 minutes. Progress is read every 5 seconds while it runs.">Short (about 2 minutes)</button><button id="st-extended" type="button" disabled title="NVMe extended self-test: reads the whole drive; the time is the drive's own estimate from Identify.">Extended</button><button id="st-abort" type="button" disabled title="Stops the self-test that is running.">Abort</button></div>
+<p id="st-status" role="status" aria-live="polite">Self-test status not read yet (load "Drive info &amp; erase plan").</p><p id="st-reason" class="erase-hint" hidden></p><p id="st-note" class="dt-help" role="status" aria-live="polite"></p><div id="st-results"></div></div>
+<div class="drive-tools" id="drive-tools"><h3>Drive control</h3><p class="dt-help" id="dt-help">You can always see what is using the drive. The other buttons change whether the system uses the drive, write no data, and need a session with erase on.</p>
+<div class="tool-buttons"><button id="dt-holders" type="button" disabled title="Lists programs running from, or with files loaded from, this drive's volumes. Read only.">What is using it?</button><button id="dt-check" type="button" disabled title="Tries to lock every volume and unlocks at once: succeeds only if nothing has files open. Changes nothing.">Lock test</button><button id="dt-offline" type="button" disabled title="Locks and dismounts every volume, then takes the disk offline until reboot or Bring online. Programs can no longer use it; nothing is written.">Take offline</button><button id="dt-online" type="button" disabled title="Brings the disk back online so Windows mounts its volumes again.">Bring online</button><button id="dt-eject" type="button" disabled title="USB drives only: asks Windows to stop the device so it is safe to unplug. Windows refuses while a program has it open.">Safely eject</button></div>
+<details class="dt-prepare" id="dt-prepare"><summary>Prepare for use after an erase…</summary><p class="dt-help"><strong>Destroys everything on the drive.</strong> Clears the partition table, creates one partition over the whole drive, formats it and TRIMs the free space so an SSD starts at full speed.</p>
+<div class="scan-opt-grid"><label for="dt-style">Partition table</label><select id="dt-style"><option value="GPT">GPT</option><option value="MBR">MBR</option></select><label for="dt-fs">File system</label><select id="dt-fs"><option value="exFAT">exFAT</option><option value="NTFS">NTFS</option><option value="FAT32">FAT32</option><option value="ReFS">ReFS</option></select><label for="dt-label">Label</label><input id="dt-label" type="text" maxlength="32" spellcheck="false" placeholder="optional"><label for="dt-unit">Allocation unit</label><select id="dt-unit"></select><label class="scan-check"><input id="dt-compress" type="checkbox"> NTFS compression</label><label class="scan-check"><input id="dt-full" type="checkbox"> Full format (writes every block; slow)</label><label class="scan-check"><input id="dt-retrim" type="checkbox" checked> TRIM free space afterwards</label></div>
+<p id="dt-explain" class="dt-help"></p><div class="lock" id="dt-lock" role="group" aria-label="Confirm formatting this drive" hidden><dl class="lock-drive" id="dt-drive"></dl><p class="lock-destroys" id="dt-destroys"></p><div class="lock-steps"><label for="dt-word">1. Type ERASE (case-sensitive)</label><label for="dt-slide">2. Slide to the end</label><input id="dt-word" type="text" placeholder="ERASE" autocomplete="off" spellcheck="false" disabled><input id="dt-slide" type="range" min="0" max="100" step="1" value="0" disabled></div><p class="lock-status" id="dt-steps" role="status" aria-live="polite"></p><button id="dt-go" class="lock-go" type="button" disabled>Format</button></div><p id="dt-pick" class="erase-hint"></p></details>
+<div id="dt-result" class="tools-state"></div></div>
+<div class="drive-tools" id="lock-tools"><h3>Opal lock</h3><p class="erase-warn">Experimental: not yet proven on a real drive</p>
+<div class="scan-opt-grid"><label for="lk-authority">Authority</label><select id="lk-authority"><option value="Admin1" selected>Admin1</option><option value="User1">User1</option></select><label for="lk-range">Range</label><input id="lk-range" type="number" min="0" max="255" step="1" value="0"><label for="lk-password">Password</label><input id="lk-password" type="password" autocomplete="off" spellcheck="false"><label for="lk-hash">Hash</label><select id="lk-hash"><option value="sedutil" selected>sedutil</option><option value="none">none (raw)</option></select></div>
+<p id="lk-status" role="status" aria-live="polite"></p>
+<div class="tool-buttons"><button id="lk-read" type="button" disabled>Read status</button><button id="lk-lock" type="button" disabled>Lock</button><button id="lk-unlock" type="button" disabled>Unlock</button></div>
+<div id="lk-result" class="tools-state"></div></div></section>
+            <section id="erase-section" class="erase" aria-labelledby="erase-heading" hidden><div class="sectionhead"><div><h2 id="erase-heading">Erase <span id="erase-title"></span></h2><p>Routes this drive supports here. Routes that can start now come first, strongest first. PURGE: the drive itself removes all user data (NIST SP 800-88). CLEAR: every block overwritten once.</p></div></div><p id="erase-mode" class="erase-mode" role="status" aria-live="polite"></p><div id="erase-recover" class="recover" role="group" aria-labelledby="recover-heading" hidden><h3 id="recover-heading">Recovery</h3><div id="recover-text" class="recover-text"></div><div id="recover-foreign" class="recover-foreign" hidden><div class="recover-who" role="radiogroup" aria-label="Whose password"><label><input type="radio" name="recover-who" id="recover-user" checked> User password</label><label><input type="radio" name="recover-who" id="recover-master"> Master password</label><label><input type="checkbox" id="recover-hex"> Hex bytes</label></div><input id="recover-password" type="password" autocomplete="off" spellcheck="false" aria-label="Drive password" placeholder="Password"><p id="recover-level" class="erase-hint"></p></div><div id="recover-buttons" class="recover-buttons"></div><div id="recover-again" class="lock" role="group" aria-label="Confirm erasing this locked drive" hidden><dl class="lock-drive" id="recover-drive"></dl><p class="lock-destroys"><span id="recover-what">Erase again</span> DESTROYS ALL DATA with <span id="recover-method">Security Erase</span>.</p><div class="lock-steps"><label for="recover-word">1. Type ERASE (case-sensitive)</label><label for="recover-slide">2. Slide to the end</label><input id="recover-word" type="text" placeholder="ERASE" autocomplete="off" spellcheck="false" disabled><input id="recover-slide" type="range" min="0" max="100" step="1" value="0" disabled></div><p class="lock-status" id="recover-steps" role="status" aria-live="polite"></p><button id="recover-go" class="lock-go" type="button" disabled>Erase again</button></div><p id="recover-status" class="erase-hint" role="status" aria-live="polite"></p></div><div id="erase-routes" class="erase-routes"></div><div class="lock" id="erase-lock" role="group" aria-label="Confirm erasing this drive" hidden><dl class="lock-drive" id="erase-drive"></dl><p class="lock-destroys" id="erase-destroys"></p><div class="erase-psid" id="erase-psid-row" hidden><label for="erase-psid">PSID printed on the drive label (sent only to the drive, never saved)</label><input id="erase-psid" type="text" autocomplete="off" spellcheck="false"></div><div class="lock-steps"><label for="erase-word">1. Type ERASE (case-sensitive)</label><label for="erase-slide">2. Slide to the end</label><input id="erase-word" type="text" placeholder="ERASE" autocomplete="off" spellcheck="false" disabled><input id="erase-slide" type="range" min="0" max="100" step="1" value="0" disabled></div><p class="lock-status" id="erase-steps" role="status" aria-live="polite"></p><button id="erase-go" class="lock-go" type="button" disabled>Erase</button></div><p id="erase-pick" class="erase-hint"></p><div id="erase-secret" class="secret" role="group" aria-labelledby="secret-heading" hidden><h3 id="secret-heading">Temporary drive password</h3><div id="secret-live" class="secret-live"><code id="secret-text"></code><p>It is set on the drive only for the length of the erase. If the erase stops half way, the drive stays locked with it: the Recovery panel uses it, or type it into another tool.</p><p class="secret-where">Saved in <span id="secret-file"></span></p></div><p id="secret-gone" hidden>The drive has no password now. The temporary password is no longer needed.</p></div><div id="erase-live" class="elive" hidden></div><div id="erase-stop-row" class="erase-stop" hidden><button id="erase-stop" type="button">Stop the overwrite</button><span id="erase-stop-note" role="status" aria-live="polite"></span></div><progress id="erase-progress" aria-label="Erase progress" hidden></progress><p id="erase-status" role="status" aria-live="polite"></p><ul id="erase-warnings" class="erase-warnings" aria-label="Warnings of this job" hidden></ul><button id="erase-abort-selftest" type="button" hidden>Abort self-test (opens the Tools panel)</button><details class="erase-history" id="erase-history" hidden><summary>Earlier erase jobs</summary><ul id="erase-history-list"></ul></details><div class="erase-cert"><button id="erase-cert-html" type="button" hidden>Download certificate (HTML)</button><button id="erase-cert-json" type="button" hidden>Download certificate (JSON)</button><p id="erase-cert-error" class="erase-hint" role="alert" hidden></p></div></section>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer><span>FLASH ERASER <b>·</b> GPL-3.0-OR-LATER</span><span>Device information may be limited by the OS, controller, or bridge.</span></footer>
+  </div>
+  <dialog id="admin-start" class="admin-start" aria-labelledby="admin-start-heading">
+    <h2 id="admin-start-heading">Erasing needs administrator rights</h2>
+    <p>Drive info, health and dry-run plans work without them. As administrator, erase is on. Each erase needs three steps: type ERASE, slide to the end, press the button.</p>
+    <div class="admin-start-actions"><button id="admin-restart" type="button" class="btn-uac">Restart as administrator</button><button id="admin-continue" type="button">Continue without</button></div>
+    <p id="admin-status" class="admin-start-status" role="status" aria-live="polite"></p>
+  </dialog>
+</body>
+</html>

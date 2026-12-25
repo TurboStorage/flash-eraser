@@ -1,0 +1,12 @@
+[package]
+name = "drive-routes"
+version = "0.1.0"
+edition = "2021"
+description = "Read-only drive queries through whichever storage driver serves the drive"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[example]]
+name = "show-drive"

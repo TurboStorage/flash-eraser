@@ -1,0 +1,46 @@
+[package]
+name = "flash-eraser-service"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "flash_eraser_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flash-eraser-service"
+path = "src/main.rs"
+
+[[bin]]
+name = "flash-eraser"
+path = "src/bin/flash_eraser.rs"
+
+[dependencies]
+base64 = "0.22"
+native-probe = { path = "../native-probe" }
+ring = "0.17"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.58"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
