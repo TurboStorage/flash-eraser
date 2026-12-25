@@ -4,7 +4,7 @@ import { parsePciInstance, normalizeWindowsOs, linuxOsInfo, windowsOsScript } fr
 import { controllerModelFromPci } from '../../src/drives/controller-id.js';
 
 test('OS info parses PCI IDs and Linux sysfs without touching a device', async () => {
-  const pci = parsePciInstance('PCI\\VEN_1987&DEV_5026&SUBSYS_50261987&REV_00\\4&2ec11bf&0&000A');
+  const pci = parsePciInstance('PCI\\VEN_1987&DEV_5026&SUBSYS_50261987&REV_00\\4&11111111&0&000A');
   assert.deepEqual(pci, { vendorId: '0x1987', deviceId: '0x5026', subsystem: '0x50261987', revision: '0x00' });
   assert.equal(controllerModelFromPci(pci).model, 'Vendor-P E26');
   assert.equal(controllerModelFromPci({ vendorId: '0x1987', deviceId: '0x9999' }).model, null);

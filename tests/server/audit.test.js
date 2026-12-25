@@ -2,8 +2,10 @@ import { createSession } from '../../src/server/session.js';
 import { listenSafe } from '../../src/server/listen-safe.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { driveIdentity } from '../../src/erase/erase-confirm.js';
 import { parseFsutil, parseOptimizerEvents, assessTrim, windowsTrimScript } from '../../src/drives/trim.js';
+import { runPowerShell } from '../kits/ps-fixture.js';
 import { assessEncryption, bitlockerPs } from '../../src/drives/encryption.js';
 import { explainWindowsError } from '../../src/drives/nvme-query.js';
 import { parseArgs as elevArgs } from '../../tools/elevated-read.mjs';
@@ -190,4 +192,17 @@ test('elevated launch: cmd.exe /d stub blanks Node variables before node starts;
     const r = execFileSync('C:\\Windows\\System32\\cmd.exe', [elevatedCmdLine(process.execPath, [probe])], { windowsVerbatimArguments: true, env: { ...process.env, NODE_OPTIONS: '--require C:\\no\\such\\file.js', OPENSSL_CONF: 'C:\\no\\such\\openssl.cnf' }, encoding: 'utf8', windowsHide: true, timeout: 30000 });
     assert.equal(r.trim(), 'unset,unset');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// The script as the administrator read runs it, with the cmdlets replaced; no disk is asked.
+test('BitLocker that could not be read is not reported as off', { skip: process.platform !== 'win32' }, () => {
+  const field = /bitlocker = [^;]+/.exec(readFileSync(new URL('../../tools/elevated-read.mjs', import.meta.url), 'utf8'))[0];
+  const read = (partitions, volume) => JSON.parse(runPowerShell(`$ErrorActionPreference='Stop'\nfunction Get-Partition { [CmdletBinding()]param($DiskNumber) ${partitions} }\nfunction Get-BitLockerVolume { [CmdletBinding()]param($MountPoint) ${volume} }\n${bitlockerPs(1)}\n[ordered]@{ ${field} } | ConvertTo-Json -Depth 5 -Compress`)).bitlocker;
+  const said = (bitlocker) => { const e = assessEncryption({ tcg: { state: 'no-tcg' }, bitlocker }); return [e.encrypted, e.items.find((i) => i.layer === 'BitLocker').known]; };
+  const d = "[pscustomobject]@{ DriveLetter = 'D' }", fail = "Write-Error 'simulated' -Category NotSpecified";
+  const unlisted = read(fail, ''), unread = read(d, "throw 'simulated'"), none = read("Write-Error 'none' -Category ObjectNotFound", '');
+  assert.equal(unlisted, null); assert.deepEqual(said(unlisted), [null, false]);
+  assert.deepEqual(unread, [{ mountPoint: 'D:', unread: true }]); assert.deepEqual(said(unread), [null, false]);
+  assert.deepEqual(none, []); assert.deepEqual(said(none), [false, true]);
+  assert.deepEqual(said(read(d, "[pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; LockStatus = 'Unlocked'; EncryptionPercentage = 0; EncryptionMethod = 'None'; KeyProtector = @() }")), [false, true]);
 });

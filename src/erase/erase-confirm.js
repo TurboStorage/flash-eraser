@@ -9,6 +9,8 @@
 //   identifySerial  the serial the drive itself answers with (NVMe Identify Controller, ATA IDENTIFY DEVICE)
 // Windows can list a different string than the drive answers with, so like is compared with like only. The
 // command line gives one serial (--serial), which may be any of the three: expected = { anySerial }.
+import { NOT_CHECKED } from '../drives/system-partitions.js';
+
 export const CONFIRM_WORD = 'ERASE';
 
 export const confirmError = (confirm) => (confirm === CONFIRM_WORD ? null : `Not confirmed: type ${CONFIRM_WORD}, slide to the end, then press the button.`);
@@ -77,11 +79,11 @@ export function noticeText(device) {
     clean(notice.title), ...(notice.found ?? []).map((line) => `  ${clean(line)}`)].join('\n');
 }
 
-// Writes the notice of every listed drive that reports this serial.
+// Writes the notice of every listed drive that reports this serial. With no such drive in the list, nothing was checked,
+// and that is what it writes.
 export function tellNotice(devices, serial, note) {
   const key = (v) => String(v ?? '').replace(/[\s._-]/g, '').toUpperCase();
-  for (const d of devices ?? []) {
-    const text = key(d.serial) && key(d.serial) === key(serial) ? noticeText(d) : null;
-    if (text) note(text);
-  }
+  const mine = (devices ?? []).filter((d) => key(d.serial) && key(d.serial) === key(serial));
+  for (const d of mine) { const text = noticeText(d); if (text) note(text); }
+  if (!mine.length) note(NOT_CHECKED);
 }

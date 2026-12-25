@@ -8,7 +8,7 @@
 // is not unreadable.
 
 import { readFile, readdir, realpath as realpathDefault } from 'node:fs/promises';
-import { systemNotice } from '../drives/system-partitions.js';
+import { systemNotice, BOOT_ENTRIES_UNREAD } from '../drives/system-partitions.js';
 
 export const LSBLK_COLUMNS = 'PATH,KNAME,TYPE,MODEL,SERIAL,WWN,REV,MAJ:MIN,SIZE,TRAN,ROTA,LOG-SEC,PHY-SEC,RO,FSTYPE,MOUNTPOINTS,UUID,LABEL,PARTUUID,PARTLABEL,PARTTYPE,PARTFLAGS,PTTYPE';
 // Where the system's own file systems are mounted: the /etc/fstab entries that mark a disk, and the mounts that refuse
@@ -59,24 +59,26 @@ export function bootEntryPartition(variable) {
 }
 
 // The names of the active entries in the firmware's boot order that point to a partition: { partUuid, description }.
-// An entry that cannot be read is left out. Nothing is written.
+// Returns { entries, unread }; unread when the order or an entry it names could not be read or understood. A variable that
+// does not exist is not unread. Nothing is written.
 async function orderedEntries(read) {
   const entries = [];
-  try {
-    const order = await read(`${EFI_VARS}/BootOrder-${EFI_GLOBAL}`);
-    for (let at = 4; at + 1 < order.length; at += 2) {
-      try {
-        const variable = await read(`${EFI_VARS}/Boot${order.readUInt16LE(at).toString(16).toUpperCase().padStart(4, '0')}-${EFI_GLOBAL}`);
-        const partUuid = bootEntryPartition(variable)?.partUuid;
-        if (!partUuid || !(variable.readUInt32LE(4) & 1)) continue; // LOAD_OPTION_ACTIVE
-        let end = 10;
-        while (end + 1 < variable.length && variable.readUInt16LE(end) !== 0) end += 2;
-        const description = variable.toString('utf16le', 10, end).replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 120);
-        entries.push({ partUuid, description: description || 'no description' });
-      } catch { /* left out */ }
-    }
-  } catch { /* no boot order to read */ }
-  return entries;
+  let order, unread = false;
+  try { order = await read(`${EFI_VARS}/BootOrder-${EFI_GLOBAL}`); } catch (e) { return { entries, unread: !absent(e) }; }
+  for (let at = 4; at + 1 < order.length; at += 2) {
+    try {
+      const variable = await read(`${EFI_VARS}/Boot${order.readUInt16LE(at).toString(16).toUpperCase().padStart(4, '0')}-${EFI_GLOBAL}`);
+      const named = bootEntryPartition(variable);
+      if (!named) { unread = true; continue; }
+      const { partUuid } = named;
+      if (!partUuid || !(variable.readUInt32LE(4) & 1)) continue; // LOAD_OPTION_ACTIVE
+      let end = 10;
+      while (end + 1 < variable.length && variable.readUInt16LE(end) !== 0) end += 2;
+      const description = variable.toString('utf16le', 10, end).replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 120);
+      entries.push({ partUuid, description: description || 'no description' });
+    } catch (e) { if (!absent(e)) unread = true; }
+  }
+  return { entries, unread };
 }
 
 const absent = (e) => e?.code === 'ENOENT';
@@ -101,8 +103,8 @@ export async function readSystemFacts({ read = readFile, list = readdir, realpat
   }
   // Null: the list could not be read. Empty: the module is not loaded, so nothing is imported or mounted.
   const names = async (dir) => { const r = await source(() => list(dir)); return r.state === 'read' ? r.value : r.state === 'absent' ? [] : null; };
-  const bootEntries = efi.state === 'bios' ? [] : await orderedEntries(read);
-  return { fstab, cmdline, efi, bootEntries, zfsPools: await names('/proc/spl/kstat/zfs'), btrfs: await names('/sys/fs/btrfs'), realpath };
+  const boot = efi.state === 'bios' ? { entries: [], unread: false } : await orderedEntries(read);
+  return { fstab, cmdline, efi, bootEntries: boot.entries, bootEntriesUnread: boot.unread || efi.state === 'unreadable', zfsPools: await names('/proc/spl/kstat/zfs'), btrfs: await names('/sys/fs/btrfs'), realpath };
 }
 
 const lower = (s) => String(s ?? '').toLowerCase();
@@ -257,10 +259,12 @@ function partitionType(node) {
 // What the disk's partitions and the boot order say about a system installed on it, for the notice shown before an
 // erase (system-partitions.js). It refuses nothing.
 export function diskNotice(disk, facts) {
-  const partitions = (disk?.children ?? []).filter((n) => n.type === 'part');
+  const unread = facts.bootEntriesUnread ? [BOOT_ENTRIES_UNREAD] : [];
+  if (!disk) return systemNotice(null, [], unread);
+  const partitions = (disk.children ?? []).filter((n) => n.type === 'part');
   const described = partitions.map((n) => ({ name: n.path, type: partitionType(n), active: n.pttype === 'dos' && Number(n.partflags) === 0x80, labels: [n.label, n.partlabel] }));
   const entries = (facts.bootEntries ?? []).filter((e) => partitions.some((n) => lower(n.partuuid) === e.partUuid)).map((e) => e.description);
-  return systemNotice(described, entries);
+  return systemNotice(described, entries, unread);
 }
 
 // Adds what systemUse found to the inventory entries of normalizeLinux, and each disk's systemNotice.

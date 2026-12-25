@@ -45,9 +45,9 @@ export async function main(argv, { deps = {} } = {}) {
     if (!dev) throw new Error('disk not found');
     r.serial = dev.serial ?? null;
     if (String(dev.bus).toLowerCase() === 'nvme') { const n = await (deps.query ?? queryNvme)(dev, { platform: 'win32' }); r.tcg = n.tcg ?? null; r.access = n.access ?? null; }
-    const script = `$ErrorActionPreference='Stop'\n${bitlockerPs(a.disk)}\n$rc = $null\ntry { $pd = Get-PhysicalDisk -DeviceNumber ${a.disk}; $c = $pd | Get-StorageReliabilityCounter -ErrorAction Stop; $rc = [ordered]@{ temperature = $c.Temperature; temperatureMax = $c.TemperatureMax; powerOnHours = $c.PowerOnHours; wear = $c.Wear; readErrorsTotal = $c.ReadErrorsTotal; writeErrorsTotal = $c.WriteErrorsTotal; startStopCycleCount = $c.StartStopCycleCount } } catch { }\nConvertTo-Json ([ordered]@{ bitlocker = @($bl); reliability = $rc }) -Compress -Depth 4`;
+    const script = `$ErrorActionPreference='Stop'\n${bitlockerPs(a.disk)}\n$rc = $null\ntry { $pd = Get-PhysicalDisk -DeviceNumber ${a.disk}; $c = $pd | Get-StorageReliabilityCounter -ErrorAction Stop; $rc = [ordered]@{ temperature = $c.Temperature; temperatureMax = $c.TemperatureMax; powerOnHours = $c.PowerOnHours; wear = $c.Wear; readErrorsTotal = $c.ReadErrorsTotal; writeErrorsTotal = $c.WriteErrorsTotal; startStopCycleCount = $c.StartStopCycleCount } } catch { }\nConvertTo-Json ([ordered]@{ bitlocker = $bl; reliability = $rc }) -Compress -Depth 4`;
     const { stdout } = await (deps.execute ?? run)(windowsPowershellPath(), ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 60000, windowsHide: true });
-    const x = JSON.parse(stdout); r.bitlocker = Array.isArray(x.bitlocker) ? x.bitlocker : x.bitlocker ? [x.bitlocker] : []; r.reliability = x.reliability ?? null;
+    const x = JSON.parse(stdout); r.bitlocker = Array.isArray(x.bitlocker) ? x.bitlocker : x.bitlocker ? [x.bitlocker] : null; r.reliability = x.reliability ?? null;
   } catch (e) { r.error = e.message; }
   (deps.write ?? writeNew)(path.join(dir, 'result.json'), JSON.stringify(r));
   return r;

@@ -7,7 +7,7 @@ Flash Eraser refuses to erase:
 - a disk that is part of a storage pool, RAID or volume that can span several disks, when the app cannot rule out that it is in use;
 - any disk when it cannot read whether the system needs it. The message says why and, where there is a way, how to clear it.
 
-It does **not** refuse a drive because files or another operating system are on it. If the drive seems to hold Windows or Linux, has a partition of unknown type, or has a boot entry on this PC, the app says so next to the model, serial number and size, and you decide. The notice can miss a system, so no notice does not mean the drive is empty.
+It does **not** refuse a drive because files or another operating system are on it. If the drive seems to hold Windows or Linux, or has a boot entry on this PC, the app says so next to the model, serial number and size, and you decide. The notice can miss a system, so no notice does not mean the drive is empty. If the partitions, their types or names, or the boot entries of the PC cannot be read, it says that it could not check, and why.
 
 Right before the first write, and again right before the erase command, it checks that the drive is still the one you confirmed: serial number, size, and that it is not a system disk. If anything differs or cannot be read, it stops.
 

@@ -57,7 +57,7 @@ test('schema parity: os-info links -> controller-specs, and JS fallback when dis
         disks: {
           0: {
             diskNumber: 0,
-            controllerInstance: 'PCI\\VEN_1987&DEV_5026&SUBSYS_50261987&REV_00\\4&2ec11bf&0&000A',
+            controllerInstance: 'PCI\\VEN_1987&DEV_5026&SUBSYS_50261987&REV_00\\4&11111111&0&000A',
             name: 'Standard NVM Express Controller',
             location: 'PCI bus 2, device 0, function 0',
             pci: { vendorId: '0x1987', deviceId: '0x5026', subsystem: '0x50261987', revision: '0x00' },

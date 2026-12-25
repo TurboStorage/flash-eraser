@@ -181,6 +181,7 @@ export function planErase({ platform, osBuild = null, device, identifyController
   // Partition types as Get-Partition names them.
   if (platform === 'win32' && (device.volumes || []).some((v) => ['LDM', 'LDM Metadata', 'LDM Data'].includes(v.type))) common.push('This is a dynamic disk: part of a volume that can span other disks, so it is refused. If its data is not needed, delete its volumes and convert it to basic in Disk Management, then refresh.');
   if (device.swap === true || device.pageFile === true) common.push(`A page file or swap is active on this disk.${platform === 'win32' ? ' Move the page file to another drive (System Properties, Performance, Virtual memory), restart the PC, then refresh.' : ''}`);
+  else if (platform === 'win32' ? device.pageFile === null : device.swapUnread === true) commonWarnings.push(`Could not check whether a ${platform === 'win32' ? 'page file' : 'swap file or partition'} is active on this disk.`);
   if (device.readOnly === true) common.push('The OS reports the disk as read-only.');
   if (sanitizeLog?.statusCode === 2) common.push(`A sanitize is already in progress (${sanitizeLog.progressPercent ?? '?'}%). Wait for it to finish.`);
   // Device self-test (log 06h): Format NVM and Sanitize abort a running self-test, and an overwrite

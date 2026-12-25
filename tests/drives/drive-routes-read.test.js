@@ -1,4 +1,4 @@
-// Two real drives' own pages with made-up serial numbers: a Samsung 980 PRO behind Intel RST (VMD) and a Plextor M9P Plus
+// The layout of two drives' own pages, with made-up serial numbers, temperatures and usage counts: a Samsung 980 PRO behind Intel RST (VMD) and a Plextor M9P Plus
 // on Microsoft's NVMe driver. Pages: native-probe/drive-routes/fixtures.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ test('when the driver answers with another page, its settings are not shown eith
   const sections = { identifyController: b64('980pro-query-identify'), identifyNamespace: b64('980pro-namespace'), 'log:smart': b64('980pro-health'), 'feat:4': { data: '', dw0: 0 } };
   const seen = await queryNvme(samsung, { platform: 'win32', tcg: false, nativeProbe: async () => ({ used: true, ok: true, data: { build: 26300, access: 'read', sections } }) });
   assert.equal(seen.identifyController, null);
-  assert.equal(seen.logs.smart.temperature.celsius, 49);
+  assert.equal(seen.logs.smart.temperature.celsius, 45);
   assert.match(seen.errors.identifyController, /did not return the drive's own/);
 });
 
@@ -45,7 +45,7 @@ test('through the Intel route the drive is itself, and the hidden link is said, 
   assert.equal(seen.identity.result, 'match');
   assert.equal(seen.features['Temperature Threshold'].thresholdC, 82);
   assert.equal(seen.identifyController.ieeeOui, '002538');
-  const os = { controller: { pci: parsePciInstance('PCI\\VEN_8086&DEV_9A0B&SUBSYS_8811103C&REV_00\\3&11583659&0&70'), link: { currentSpeed: null, currentWidth: null, maxSpeed: null, maxWidth: null }, driver: { service: 'iaStorVD' } } };
+  const os = { controller: { pci: parsePciInstance('PCI\\VEN_8086&DEV_9A0B&SUBSYS_00000000&REV_00\\3&11111111&0&70'), link: { currentSpeed: null, currentWidth: null, maxSpeed: null, maxWidth: null }, driver: { service: 'iaStorVD' } } };
   const live = hardwareView({ nvme: seen, os, model: null }).live;
   assert.equal(live.pciId, "hidden by Intel's RST driver");
   assert.equal(live.link, "hidden by Intel's RST driver");
@@ -69,9 +69,9 @@ test('the Plextor: no space to assign without namespace management, its maker an
   assert.deepEqual([id.warningTempK - 273, id.criticalTempK - 273], [83, 85]);
   assert.equal(identifyControllerFamily(id).vendor, 'Lite-On');
   assert.equal(identifyControllerFamily(id).boardVendor, 'Marvell');
-  assert.equal(controllerModelFromPci(parsePciInstance('PCI\\VEN_14A4&DEV_35F1&SUBSYS_10921B4B&REV_01\\4&61FF62A&0&0030')).model, 'Marvell 88SS1092');
+  assert.equal(controllerModelFromPci(parsePciInstance('PCI\\VEN_14A4&DEV_35F1&SUBSYS_10921B4B&REV_01\\4&11111111&0&0030')).model, 'Marvell 88SS1092');
   assert.equal(decodeIdentifyNamespace(page('m9p-namespace')).deallocatedReads, 'not reported');
-  assert.deepEqual(decodeSmartLog(page('m9p-health')).sensors.map(s => s.celsius), [37]);
+  assert.deepEqual(decodeSmartLog(page('m9p-health')).sensors.map(s => s.celsius), [40]);
 });
 
 test('a drive is asked only for what it says it has', () => {

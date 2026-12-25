@@ -24,12 +24,21 @@ export const SYSTEM_LABELS = Object.freeze(['efi', 'esp', 'efi system partition'
 
 const nameOf = (p) => (typeof p.type === 'number' ? SYSTEM_MBR_TYPES[p.type] : SYSTEM_GPT_TYPES[p.type]) ?? null;
 
+// The title when the check could not be made and nothing else was found. The erase stays allowed.
+export const NOT_CHECKED = 'Could not check whether this drive holds another Windows or Linux installation. Make sure it is the right drive.';
+export const BOOT_ENTRIES_UNREAD = "This PC's boot entries could not be read.";
+export const NAMES_UNREAD = 'Its partition names could not be read.';
+
 // What a disk's partitions say about an operating system on it, for the notice shown before an erase. It never refuses.
 // partitions: [{ name, type, active, labels }]; type is a lowercase GPT GUID, an MBR number, or null when it could not
-// be read; labels holds the file system label and the partition name. Returns null when nothing was found, else
-// { title, found }: one sentence, and one line for each partition and boot entry.
+// be read; labels holds the file system label and the partition name. Anything but an array: the partitions were not read.
 // bootEntries: the names of this PC's firmware boot entries that point to the disk.
-export function systemNotice(partitions, bootEntries = []) {
+// unread: one sentence for each other part of the check that failed. A disk read as having no partitions needs none of them.
+// Returns null when all was read and nothing was found, else { title, found }: one sentence, and one line for each
+// partition, boot entry and failed part; unread is true when the title is NOT_CHECKED.
+export function systemNotice(partitions, bootEntries = [], unread = []) {
+  if (Array.isArray(partitions) && !partitions.length) return null;
+  const missed = [...(Array.isArray(partitions) ? [] : ['Its partitions could not be read.']), ...unread];
   const entries = bootEntries.map((name) => `This PC has a boot entry for this drive (${name}).`);
   const found = [], types = new Set();
   for (const p of partitions ?? []) {
@@ -39,15 +48,15 @@ export function systemNotice(partitions, bootEntries = []) {
     if (what) found.push(`${p.name}: ${what}`);
     else if (p.active === true) found.push(`${p.name}: marked as the active (boot) partition`);
     else if (label) found.push(`${p.name}: labeled "${label.trim()}"`);
-    else if (p.type == null) found.push(`${p.name}: its type could not be read`);
+    else if (p.type == null) missed.unshift(`${p.name}: its type could not be read`);
   }
-  if (!found.length) return entries.length ? { title: entries[0], found: entries.slice(1) } : null;
+  if (!found.length && entries.length) return { title: entries[0], found: [...entries.slice(1), ...missed] };
+  if (!found.length) return missed.length ? { title: NOT_CHECKED, found: missed, unread: true } : null;
   const named = [...types].map((type) => nameOf({ type }));
   // Only these types belong to one system alone. An EFI, swap or Microsoft Reserved partition can come from any of them.
   const windows = named.includes('Windows recovery partition');
   const linux = named.some((n) => n === 'Linux root partition' || n === 'Linux /usr partition');
   const system = windows && linux ? 'Windows and Linux installations' : windows ? 'a Windows installation' : linux ? 'a Linux installation' : null;
-  const onlyUnknown = found.every((f) => f.endsWith('its type could not be read'));
-  const title = system ? `This drive appears to hold ${system}.` : onlyUnknown ? 'This drive has a partition of unknown type.' : 'This drive may hold an operating system or its start-up files.';
-  return { title, found: [...found, ...entries] };
+  const title = system ? `This drive appears to hold ${system}.` : 'This drive may hold an operating system or its start-up files.';
+  return { title, found: [...found, ...entries, ...missed] };
 }

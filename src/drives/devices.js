@@ -66,9 +66,9 @@ export function shownModel(d) {
   const name = clean(d.FriendlyName);
   return String(d.BusType ?? '').toLowerCase() === 'nvme' && name ? name.replace(/^NVMe\s+(?=\S)/i, '') : name;
 }
-export function normalizeWindows(data, { entries = [], names = new Map() } = {}) {
+export function normalizeWindows(data, { entries = [], entriesUnread = false, names = new Map() } = {}) {
   return (Array.isArray(data) ? data : data ? [data] : []).map(d => ({
-    systemNotice: noticeFor(d, { entries, names: names.get(d.Number) }),
+    systemNotice: noticeFor(d, { entries, entriesUnread, names: names.get(d.Number) }),
     id: Number.isSafeInteger(d.Number) && d.Number >= 0 ? `disk-${d.Number}` : null, path: Number.isSafeInteger(d.Number) && d.Number >= 0 ? `\\\\.\\PhysicalDrive${d.Number}` : null, model: clean(d.FriendlyName), shownModel: shownModel(d), serial: clean(d.SerialNumber), reportedUniqueId: clean(d.UniqueId), ...resolveFirmware(d),
     size: size(d.Size), bus: clean(d.BusType), ...resolveMedia(d), logicalSector: Number(d.LogicalSectorSize) || null,
     physicalSector: Number(d.PhysicalSectorSize) || null, health: clean(d.HealthStatus), operational: clean(d.OperationalStatus),
@@ -192,7 +192,8 @@ export async function discover({ nativeProbe, skip = [], only = [], platform = p
     ]);
     const rows = [JSON.parse(stdout)].flat();
     const names = await gptNames(rows.filter((d) => String(d.PartitionStyle).toUpperCase() === 'GPT' && Number.isSafeInteger(d.Number)).map((d) => d.Number));
-    const listed = annotateVirtualMounts(normalizeWindows(rows, { entries: firmwareEntries(), names }), mounts);
+    const boot = firmwareEntries();
+    const listed = annotateVirtualMounts(normalizeWindows(rows, { entries: boot.entries, entriesUnread: boot.unread, names }), mounts);
     // The drivers of all listed disks come from one helper call. A listing of named disks (a check) leaves them out.
     return only.length ? listed : attachWindowsDrivers(listed, rows, nativeProbe ?? runNativeProbe);
   }
@@ -207,6 +208,7 @@ export async function discover({ nativeProbe, skip = [], only = [], platform = p
     const swap = await observeLinuxSwap();
     return Promise.all(devices.map(async device => ({ ...device,
       driverStack: await readDriver(device.path),
+      swapUnread: swap.state !== 'observed',
       swap: device.swap === true || [device.kernelDeviceNumber, ...device.volumes.map(v => v.kernelDeviceNumber)].some(n => n && swap.deviceNumbers.includes(n)) ? true : null,
       pagingSource: [device.swap === true ? 'lsblk' : null, [device.kernelDeviceNumber, ...device.volumes.map(v => v.kernelDeviceNumber)].some(n => n && swap.deviceNumbers.includes(n)) ? '/proc/swaps and device metadata' : null].filter(Boolean).join(', ') || null,
       topology: device.kernelDeviceNumber ? await readLinuxBlockLinks(device.kernelDeviceNumber) : null,

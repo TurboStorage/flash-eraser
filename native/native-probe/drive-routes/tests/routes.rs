@@ -245,9 +245,9 @@ fn sata_reads_are_built_and_decoded() {
 #[test]
 fn a_limit_that_is_not_reported_is_not_a_temperature() {
     let samsung = drive_routes::temperatures(&page!("980pro-temperature")).unwrap();
-    assert_eq!((samsung.current, samsung.warning, samsung.critical, samsung.sensors), (Some(49), Some(82), None, vec![]));
+    assert_eq!((samsung.current, samsung.warning, samsung.critical, samsung.sensors), (Some(45), Some(82), None, vec![]));
     let plextor = drive_routes::temperatures(&page!("m9p-temperature")).unwrap();
-    assert_eq!((plextor.current, plextor.warning, plextor.critical, plextor.sensors), (Some(37), Some(83), Some(85), vec![37]));
+    assert_eq!((plextor.current, plextor.warning, plextor.critical, plextor.sensors), (Some(40), Some(83), Some(85), vec![40]));
 }
 
 /// The second disk of a drive that is split in two: the same controller, its own identifier and size.

@@ -23,7 +23,7 @@ The downloads are not signed, so Windows may show a SmartScreen warning. Compare
 
 ![The confirmation box with model, serial number and size of the sample drive](docs/images/confirm.png)
 
-**It warns you when a drive seems to hold another system,** such as Windows or Linux. It can miss one, so no warning does not mean the drive is empty.
+**It warns you when a drive seems to hold another system,** such as Windows or Linux. If it cannot check, it says that too. It can miss one, so no warning does not mean the drive is empty.
 
 ![A warning that the sample drive appears to hold a Windows installation](docs/images/other-system.png)
 
@@ -80,11 +80,21 @@ npm install --no-save --force @koromix/koffi-linux-x64@3.5.0 @koromix/koffi-linu
 npm test
 ```
 
-- Windows window: `cargo build --release` in `launcher`, then copy `flash-eraser.exe` to `dist`.
-- Native reader: `cargo build --release` in `native-probe`, then copy the program to `dist`.
+- Windows window: `cargo build --release` in `native/launcher`, then copy `flash-eraser.exe` to `dist`.
+- Native reader: `cargo build --release` in `native/native-probe`, then copy the program to `dist`.
 - Packages: `npm run package -- --node-win <unpacked Node.js> --node-linux <unpacked Node.js>`.
 
-Tests use simulated drives and files. None of them opens a real drive. The `service` folder is unfinished work on a separate background service. The packages do not contain it.
+Tests use simulated drives and files. None of them opens a real drive. `native/service` is unfinished work on a separate background service. The packages do not contain it.
+
+| Folder | What is in it |
+|---|---|
+| `src` | The app's code by subject: `server`, `drives`, `erase`, `ata`, `scsi`, `tcg`, `scan`, `windows`, `linux` |
+| `ui` | The page |
+| `tools` | The command line tools |
+| `native` | The Rust programs |
+| `packaging` | The scripts that build the downloads |
+| `simulator` | Made-up drives for the tests |
+| `tests` | The tests, in the same folders as `src` |
 
 ## License
 

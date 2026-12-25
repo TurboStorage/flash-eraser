@@ -25,13 +25,14 @@ export function assessEncryption({ tcg = null, bitlocker = null, device = null }
   else if (bitlocker === null) items.push({ layer: 'BitLocker', known: false, summary: 'Not read (needs administrator: use "Read as administrator")' });
   else if (!bitlocker.length) items.push({ layer: 'BitLocker', known: true, summary: 'No BitLocker volumes on this disk' });
   else for (const v of bitlocker) {
+    if (v.unread) { items.push({ layer: 'BitLocker', known: false, volume: v.mountPoint, summary: `${v.mountPoint} could not be read, so whether BitLocker is on there is not known` }); continue; }
     const hw = /hardware/i.test(v.encryptionMethod || '');
     items.push({ layer: 'BitLocker', known: true, volume: v.mountPoint, ...v, eDrive: hw,
       summary: `${v.mountPoint}: ${v.volumeStatus}${v.encryptionPercentage != null ? ` (${v.encryptionPercentage}%)` : ''}, protection ${v.protectionStatus}${v.lockStatus === 'Locked' ? ', LOCKED' : ''}${v.encryptionMethod && v.encryptionMethod !== 'None' ? `, ${hw ? 'hardware encryption (eDrive)' : v.encryptionMethod}` : ''}${v.keyProtectors?.length ? `; protectors ${v.keyProtectors.join(', ')}` : ''}` });
   }
   const luks = (device?.volumes ?? []).filter((v) => /crypto_luks/i.test(v.filesystem || ''));
   if (onLinux) items.push({ layer: 'LUKS', known: true, summary: luks.length ? `LUKS on ${luks.map((v) => v.path).join(', ')}` : 'No LUKS partitions' });
-  const blValues = bitlocker ?? [];
+  const blValues = (bitlocker ?? []).filter((v) => !v.unread), blRead = bitlocker !== null && blValues.length === bitlocker.length;
   const anyOn = hardware.mediaEncryption || blValues.some((v) => !/FullyDecrypted/i.test(v.volumeStatus || '')) || luks.length > 0 || linuxBitlocker.length > 0;
   const notes = [];
   if (hardware.locked) notes.push('A locked TCG range blocks NVMe secure erase and Sanitize; unlock it, or PSID revert (erases everything).');
@@ -46,16 +47,19 @@ export function assessEncryption({ tcg = null, bitlocker = null, device = null }
       : `Whether a TCG Revert removes data is not known (${s.why}).`;
     notes.push(`The drive reports hardware encryption: a crypto erase (Sanitize or NVMe secure erase), where the drive offers one, can remove the data by replacing the media key. ${revert} What a run achieved is stated in its own erase result.`);
   }
-  return { encrypted: anyOn ? true : hardware.known && (onLinux || bitlocker !== null) ? false : null, items, notes };
+  return { encrypted: anyOn ? true : hardware.known && (onLinux || blRead) ? false : null, items, notes };
 }
 
-// PowerShell (administrator) for BitLocker volumes on one disk.
+// PowerShell (administrator) for BitLocker volumes on one disk. A volume whose state could not be read gets a row with
+// unread; $bl is null when the disk's volumes could not be listed.
 export function bitlockerPs(diskNumber) {
   if (!Number.isSafeInteger(diskNumber) || diskNumber < 0 || diskNumber > 4096) throw new RangeError('disk number');
   return `$bl = @()
 try {
-  $letters = @(Get-Partition -DiskNumber ${diskNumber} -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { "$($_.DriveLetter):" })
+  $pe = @(); $parts = @(Get-Partition -DiskNumber ${diskNumber} -ErrorAction SilentlyContinue -ErrorVariable pe)
+  if (@($pe | Where-Object { [string]$_.CategoryInfo.Category -ne 'ObjectNotFound' }).Count) { throw 'partitions unread' }
+  $letters = @($parts | Where-Object DriveLetter | ForEach-Object { "$($_.DriveLetter):" })
   foreach ($l in $letters) { try { $v = Get-BitLockerVolume -MountPoint $l -ErrorAction Stop
-    $bl += [ordered]@{ mountPoint = $l; volumeStatus = [string]$v.VolumeStatus; protectionStatus = [string]$v.ProtectionStatus; lockStatus = [string]$v.LockStatus; encryptionPercentage = $v.EncryptionPercentage; encryptionMethod = [string]$v.EncryptionMethod; keyProtectors = @($v.KeyProtector | ForEach-Object { [string]$_.KeyProtectorType }) } } catch { } }
-} catch { }`;
+    $bl += [ordered]@{ mountPoint = $l; volumeStatus = [string]$v.VolumeStatus; protectionStatus = [string]$v.ProtectionStatus; lockStatus = [string]$v.LockStatus; encryptionPercentage = $v.EncryptionPercentage; encryptionMethod = [string]$v.EncryptionMethod; keyProtectors = @($v.KeyProtector | ForEach-Object { [string]$_.KeyProtectorType }) } } catch { $bl += [ordered]@{ mountPoint = $l; unread = $true } } }
+} catch { $bl = $null }`;
 }

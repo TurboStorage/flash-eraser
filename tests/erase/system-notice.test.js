@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { discover } from '../../src/drives/devices.js';
 import { checkTarget } from '../../src/linux/linux-overwrite.js';
 import { readSystemFacts } from '../../src/linux/linux-system-use.js';
+import { NOT_CHECKED } from '../../src/drives/system-partitions.js';
 import * as confirm from '../../src/erase/erase-confirm.js';
+import { planErase } from '../../src/erase/erase-plan.js';
 import { loadPanel, textOf } from '../kits/ui-fixture.js';
 
 const ESP = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', MSR = 'e3c9e316-0b5c-4db8-817d-f92df00215ae', DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7';
@@ -35,8 +37,10 @@ async function listing(disks, { boot = null } = {}) {
       if (p === '/etc/fstab' || p === '/proc/cmdline') return '';
       const name = p.split('/').at(-1).replace(/-8be4.*/, '');
       if (boot && name === 'BootCurrent') return u16([boot.current]);
+      if (boot?.order instanceof Error && name === 'BootOrder') throw boot.order;
       if (boot && name === 'BootOrder') return u16(boot.order);
       const variable = boot?.entries[Number.parseInt(name.slice(4), 16)];
+      if (variable instanceof Error) throw variable;
       if (variable) return variable;
       throw missing();
     },
@@ -82,7 +86,19 @@ test('a second system with a boot entry is allowed and its entry is named; the c
 test('a partition of unknown type on a disk that is not this computer\'s is allowed, with a notice', async () => {
   const got = await listing([disk('/dev/sdb', [part('/dev/sdb1', DATA, { parttype: null })])]);
   assert.deepEqual(got['/dev/sdb'].blockers, []);
-  assert.deepEqual(got['/dev/sdb'].notice, { title: 'This drive has a partition of unknown type.', found: ['/dev/sdb1: its type could not be read'] });
+  assert.deepEqual(got['/dev/sdb'].notice, { title: NOT_CHECKED, found: ['/dev/sdb1: its type could not be read'], unread: true });
+});
+
+test('boot entries that cannot be read are said, the erase stays allowed, and a missing entry is no failure', async () => {
+  const denied = Object.assign(new Error('no'), { code: 'EACCES' });
+  const mine = disk('/dev/nvme0n1', [part('/dev/nvme0n1p1', ESP, { partuuid: GUID })]), data = disk('/dev/sdb', [part('/dev/sdb1', DATA, { partuuid: OTHER })]), blank = disk('/dev/sdc');
+  const at = async (order, entries = {}) => listing([mine, data, blank], { boot: { current: 1, order, entries: { 1: entry('Linux', GUID), ...entries } } });
+  for (const got of [await at(denied), await at([1, 2], { 2: denied }), await at([1, 2], { 2: Buffer.from([7, 0, 0, 0, 1]) })]) {
+    assert.deepEqual(got['/dev/sdb'].notice, { title: NOT_CHECKED, found: ["This PC's boot entries could not be read."], unread: true });
+    assert.deepEqual(got['/dev/sdb'].blockers, []);
+    assert.equal(got['/dev/sdc'].notice, null);
+  }
+  assert.equal((await at([1, 9]))['/dev/sdb'].notice, null);
 });
 
 test('partitions that any system may have do not name one', async () => {
@@ -106,6 +122,28 @@ test('the page shows the notice in the erase plan and in the confirmation, befor
   assert.match(textOf(p.q('#erase-routes')), shown);
   assert.match(textOf(p.q('#erase-drive')), shown);
   assert.match(textOf(p.q('#erase-drive')), /Serial S1 Size 1\.00 TB[\s\S]*This drive appears/, 'after the drive facts');
+});
+
+test('the confirmation says that the check failed; the plan says it where an erase can start', async () => {
+  const selected = { id: 'sdb', path: '/dev/sdb', model: 'M', serial: 'S1', size: 1e12, volumes: [], systemNotice: { title: NOT_CHECKED, found: ["This PC's boot entries could not be read."], unread: true } };
+  const methods = [{ method: 'overwrite', label: 'Overwrite', assurance: 'clear', available: true, blockers: [], warnings: [] }];
+  for (const enabled of [true, false]) {
+    const p = await loadPanel('erase-ui.js', { globals: { selected, selectedCapabilities: { erasePlan: { methods } } }, fetch: (url) => (url === '/api/erase/mode' ? { body: { enabled, guided: ['overwrite'] } } : { body: { jobs: [] } }) });
+    p.fire('fe:plan');
+    assert.equal(textOf(p.q('#erase-routes')).includes(NOT_CHECKED), enabled);
+    if (enabled) assert.match(textOf(p.q('#erase-drive')), /Could not check whether this drive holds another Windows or Linux installation\. Make sure it is the right drive\.[\s\S]*boot entries could not be read/);
+  }
+});
+
+test('a command line tool whose drive is not in the list says that nothing was checked', () => {
+  for (const list of [[], [{ serial: 'S2' }], null]) { const notes = []; confirm.tellNotice(list, 'S1', (l) => notes.push(l)); assert.deepEqual(notes, [NOT_CHECKED]); }
+  const notes = []; confirm.tellNotice([{ serial: 'S1', systemNotice: null }], 'S1', (l) => notes.push(l)); assert.deepEqual(notes, []);
+});
+
+test('the plan says when a page file or swap could not be looked for', () => {
+  const said = (platform, over) => JSON.stringify(planErase({ platform, osBuild: 26100, device: { path: 'x', bus: 'NVMe', model: 'M', serial: 'S', size: 1e12, volumes: [], system: false, boot: false, ...over } }).methods.map((m) => m.warnings));
+  assert.match(said('win32', { pageFile: null }), /Could not check whether a page file is active/); assert.doesNotMatch(said('win32', { pageFile: false }), /Could not check/);
+  assert.match(said('linux', { swapUnread: true }), /Could not check whether a swap file or partition is active/); assert.doesNotMatch(said('linux', { swapUnread: false }), /Could not check/);
 });
 
 const linux = { id: '/dev/sdb', path: '/dev/sdb', model: 'M', serial: 'S1', size: 1e12, bus: 'usb', volumes: [], topology: { holders: [] }, systemNotice: NOTICE };

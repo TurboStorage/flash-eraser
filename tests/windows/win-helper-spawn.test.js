@@ -4,7 +4,6 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { helperEnv, spawnHelper } from '../../src/windows/win-helper-spawn.js';
 import { writeScriptFile, scriptLoader, PS_LOADER_ARGS } from '../../src/windows/win-script-file.js';
 import { runPowerShell } from '../kits/ps-fixture.js';
@@ -19,7 +18,7 @@ function start(dir) {
   writeFileSync(busy, `[Console]::Out.WriteLine('ready')\nStart-Sleep 6\nSet-Content -LiteralPath '${mark}' -Value 1\nwhile ([Console]::In.ReadLine() -ne $null) { }\n`);
   const parent = path.join(dir, 'parent.mjs');
   writeFileSync(parent, `import { spawn, execFileSync } from 'node:child_process';
-import { spawnHelper } from ${JSON.stringify(pathToFileURL(path.resolve('win-helper-spawn.js')).href)};
+import { spawnHelper } from ${JSON.stringify(new URL('../../src/windows/win-helper-spawn.js', import.meta.url).href)};
 const c = spawnHelper(spawn, { file: ${JSON.stringify(busy)} }, () => ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'\\n& ([ScriptBlock]::Create((Get-Content -Raw -LiteralPath '" + ${JSON.stringify(busy)} + "')))"]);
 c.stdout.on('data', (d) => process.stdout.write(d));
 c.on('exit', (code) => console.log('helper exit ' + code));

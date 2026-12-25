@@ -1,9 +1,9 @@
 // What the Windows drive list reads for the operating-system notice (system-partitions.js): GPT partition names from the
-// drive layout, and this PC's firmware boot entries. Read only: no disk and no firmware variable is written. Anything
-// that cannot be read is left out.
+// drive layout, and this PC's firmware boot entries. Read only: no disk and no firmware variable is written. A read
+// that fails is reported as failed, so that the notice can say so.
 import path from 'node:path';
-import { appKoffi } from '../server/app-data.js';
-import { systemNotice } from '../drives/system-partitions.js';
+import { APP_ROOT, appKoffi } from '../server/app-data.js';
+import { systemNotice, BOOT_ENTRIES_UNREAD, NAMES_UNREAD } from '../drives/system-partitions.js';
 
 const EFI_GLOBAL = '{8BE4DF61-93CA-11D2-AA0D-00E098032B8C}';
 const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
@@ -40,18 +40,22 @@ export function parseBootEntry(v) {
   return { active: (v.readUInt32LE(0) & 1) !== 0, description, partition };
 }
 
-// The active entries of BootOrder that name a partition. read(name): the variable's bytes, or null.
+// The active entries of BootOrder that name a partition: { entries, unread }. read(name): the variable's bytes, null when
+// there is no such variable; it throws when the variable cannot be read. unread: at least one could not be read or understood.
 export function bootEntries(read) {
-  const found = [];
-  try {
-    const order = read('BootOrder');
-    for (let at = 0; order && at + 1 < order.length && found.length < 64; at += 2) {
+  const entries = [];
+  let order, unread = false;
+  try { order = read('BootOrder'); } catch { return { entries, unread: true }; }
+  for (let at = 0; order && at + 1 < order.length && entries.length < 64; at += 2) {
+    try {
       const bytes = read(`Boot${order.readUInt16LE(at).toString(16).toUpperCase().padStart(4, '0')}`);
-      const entry = bytes && parseBootEntry(bytes);
-      if (entry?.active && entry.partition) found.push(entry);
-    }
-  } catch { /* no boot entry line */ }
-  return found;
+      if (!bytes) continue;
+      const entry = parseBootEntry(bytes);
+      if (!entry) unread = true;
+      else if (entry.active && entry.partition) entries.push(entry);
+    } catch { unread = true; }
+  }
+  return { entries, unread };
 }
 
 // DRIVE_LAYOUT_INFORMATION_EX (winioctl.h, SDK 10.0.26100): PartitionStyle at byte 0 (1: GPT), PartitionCount at 4, then
@@ -69,20 +73,21 @@ export function parseGptNames(b) {
   return names;
 }
 
-// One Get-Disk row of the inventory script as systemNotice takes it.
-export function noticeFor(disk, { entries = [], names = new Map() } = {}) {
-  if (!Array.isArray(disk?.Partitions)) return null;
+// One Get-Disk row of the inventory script as systemNotice takes it. names: null when they could not be read.
+export function noticeFor(disk, { entries = [], entriesUnread = false, names = new Map() } = {}) {
+  const unread = [entriesUnread ? BOOT_ENTRIES_UNREAD : null, names === null ? NAMES_UNREAD : null].filter(Boolean);
+  if (!Array.isArray(disk?.Partitions)) return systemNotice(null, [], unread);
   const style = String(disk.PartitionStyle ?? '').toUpperCase();
   const parts = disk.Partitions.map((p) => {
     const gpt = bare(p.GptType), mbr = Number(p.MbrType);
     const type = style === 'MBR' ? (Number.isInteger(mbr) && mbr > 0 ? mbr : null) : (gpt && gpt !== ZERO_GUID ? gpt : null);
     return { name: `partition ${p.Number}`, type, active: style === 'MBR' && p.IsActive === true,
-      labels: [p.Label, names.get(p.Number)].filter((l) => typeof l === 'string' && l) };
+      labels: [p.Label, names?.get(p.Number)].filter((l) => typeof l === 'string' && l) };
   });
   const here = (e) => disk.Partitions.some((p) => (e.partition.guid
     ? style === 'GPT' && bare(p.Guid) === e.partition.guid
     : style === 'MBR' && e.partition.signature !== 0 && Number(disk.Signature) === e.partition.signature && p.Number === e.partition.number));
-  return systemNotice(parts, entries.filter(here).map((e) => e.description));
+  return systemNotice(parts, entries.filter(here).map((e) => e.description), unread);
 }
 
 // The kernel32 and advapi32 calls, bound once. Binding calls nothing.
@@ -96,6 +101,7 @@ export function bindFirmwareApi(root = APP_ROOT) {
     open: kernel.func('intptr_t __stdcall CreateFileW(str16 name, uint32_t access, uint32_t share, void *sa, uint32_t disposition, uint32_t flags, void *template)'),
     control: kernel.func('int __stdcall DeviceIoControl(intptr_t handle, uint32_t code, void *in, uint32_t inLength, _Out_ uint8_t *out, uint32_t outLength, _Out_ uint32_t *returned, void *overlapped)'),
     close: kernel.func('int __stdcall CloseHandle(intptr_t handle)'),
+    error: kernel.func('uint32_t __stdcall GetLastError()'),
     process: kernel.func('intptr_t __stdcall GetCurrentProcess()'),
     variable: kernel.func('uint32_t __stdcall GetFirmwareEnvironmentVariableW(str16 name, str16 guid, _Out_ uint8_t *value, uint32_t size)'),
     token: advapi.func('int __stdcall OpenProcessToken(intptr_t process, uint32_t access, _Out_ intptr_t *token)'),
@@ -106,54 +112,61 @@ export function bindFirmwareApi(root = APP_ROOT) {
   return api;
 }
 
-// This PC's boot entries. Needs an administrator (SeSystemEnvironmentPrivilege); without it, or on a BIOS start, none.
+// GetFirmwareEnvironmentVariableW: 1 (ERROR_INVALID_FUNCTION) on a PC started through BIOS, which has no such variables;
+// 203 (ERROR_ENVVAR_NOT_FOUND) when the variable does not exist.
+const NO_VARIABLE = new Set([1, 203]);
+
+// This PC's boot entries, as bootEntries gives them. Needs an administrator (SeSystemEnvironmentPrivilege); without it
+// they are unread.
 export function readBootEntries(api = bindFirmwareApi) {
   try {
     const k = api();
     const token = [0];
     // TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY.
-    if (!k.token(k.process(), 0x28, token)) return [];
+    if (!k.token(k.process(), 0x28, token)) return { entries: [], unread: true };
     try {
       // TOKEN_PRIVILEGES with one entry: PrivilegeCount, LUID, SE_PRIVILEGE_ENABLED.
       const state = Buffer.alloc(16), luid = Buffer.alloc(8);
-      if (!k.privilege(null, 'SeSystemEnvironmentPrivilege', luid)) return [];
+      if (!k.privilege(null, 'SeSystemEnvironmentPrivilege', luid)) return { entries: [], unread: true };
       state.writeUInt32LE(1, 0); luid.copy(state, 4); state.writeUInt32LE(2, 12);
       k.adjust(token[0], 0, state, 0, null, null);
     } finally { k.close(token[0]); }
     return bootEntries((name) => {
       const value = Buffer.alloc(4096);
-      const n = k.variable(name, EFI_GLOBAL, value, value.length);
-      return n > 0 && n <= value.length ? value.subarray(0, n) : null;
+      const n = k.variable(name, EFI_GLOBAL, value, value.length), error = n ? 0 : k.error();
+      if (n > 0 && n <= value.length) return value.subarray(0, n);
+      if (NO_VARIABLE.has(error)) return null;
+      throw new Error(`firmware variable ${name}: error ${error}`);
     });
-  } catch { return []; }
+  } catch { return { entries: [], unread: true }; }
 }
 
 // GPT partition names of one disk. The disk is opened without read or write access, which
-// IOCTL_DISK_GET_DRIVE_LAYOUT_EX (70050h, FILE_ANY_ACCESS) allows without elevation.
+// IOCTL_DISK_GET_DRIVE_LAYOUT_EX (70050h, FILE_ANY_ACCESS) allows without elevation. Null when it could not be read.
 export async function readGptNames(diskNumber, api = bindFirmwareApi) {
   try {
     const k = api();
     const call = (fn, ...args) => new Promise((resolve, reject) => fn.async(...args, (error, result) => (error ? reject(error) : resolve(result))));
     const handle = await call(k.open, `\\\\.\\PhysicalDrive${diskNumber}`, 0, 3, null, 3, 0, null);
-    if (Number(handle) === -1) return new Map();
+    if (Number(handle) === -1) return null;
     try {
       const out = Buffer.alloc(48 + 144 * 128), returned = [0];
       const ok = await call(k.control, handle, 0x70050, null, 0, out, out.length, returned, null);
-      return ok ? parseGptNames(out.subarray(0, returned[0])) : new Map();
+      return ok ? parseGptNames(out.subarray(0, returned[0])) : null;
     } finally { k.close(handle); }
-  } catch { return new Map(); }
+  } catch { return null; }
 }
 
 // The names of all disks of one listing, read side by side with one time limit for all of them; a disk that has not
-// answered by then has no names. Its read goes on and closes its own handle, and no second one is started meanwhile.
+// answered by then has null for its names. Its read goes on and closes its own handle, and no second one is started meanwhile.
 const reading = new Map();
 export async function readGptNamesAll(numbers, { read = readGptNames, limitMs = 1000 } = {}) {
-  const names = new Map();
+  const names = new Map(numbers.map((n) => [n, null]));
   let timer, open = true;
   const all = numbers.map((n) => {
     let pending = reading.get(n);
     if (!pending) {
-      pending = Promise.resolve().then(() => read(n)).catch(() => new Map()).finally(() => reading.delete(n));
+      pending = Promise.resolve().then(() => read(n)).catch(() => null).finally(() => reading.delete(n));
       reading.set(n, pending);
     }
     return pending.then((found) => { if (open) names.set(n, found); });
@@ -164,9 +177,11 @@ export async function readGptNamesAll(numbers, { read = readGptNames, limitMs = 
   return names;
 }
 
-// The boot entries, read once in a process.
-let entries = null;
+// The boot entries, read once in a process; a read that failed is tried again at the next listing.
+let known = null;
 export function cachedBootEntries(read = readBootEntries) {
-  entries ??= read();
-  return entries;
+  if (known) return known;
+  const now = read();
+  if (!now.unread) known = now;
+  return now;
 }

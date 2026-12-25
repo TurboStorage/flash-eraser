@@ -18,7 +18,7 @@ export const KNOWN_IDS = Object.freeze({
 });
 
 import { ARCHIVE_IDS } from './nand-known-ids.js';
-const lookupKnown = key => KNOWN_IDS[key] ?? (ARCHIVE_IDS[key] ? { name: ARCHIVE_IDS[key].name, source: `VLO decode, own archive (seen ${ARCHIVE_IDS[key].seen}x)` } : null);
+const lookupKnown = key => KNOWN_IDS[key] ?? (ARCHIVE_IDS[key] ? { name: ARCHIVE_IDS[key].name, source: 'VLO decode, own archive' } : null);
 
 export function parseIdBytes(input) {
   const bytes = Array.isArray(input) ? input : String(input ?? '').trim().split(/[\s,]+/).filter(Boolean).map(x => parseInt(x.replace(/^0x/i, ''), 16));

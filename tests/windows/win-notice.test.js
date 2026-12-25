@@ -7,6 +7,7 @@ import path from 'node:path';
 import { runPowerShell, FAKE_CSHARP, tempJobs } from '../kits/ps-fixture.js';
 import { normalizeWindows, windowsInventoryScript } from '../../src/drives/devices.js';
 import { identityPs, refusalPs } from '../../src/windows/win-prep.js';
+import { NOT_CHECKED } from '../../src/drives/system-partitions.js';
 import { planErase } from '../../src/erase/erase-plan.js';
 import { parseBootEntry, bootEntries, parseGptNames, readBootEntries, readGptNames, readGptNamesAll, cachedBootEntries, bindFirmwareApi } from '../../src/windows/win-notice.js';
 
@@ -34,12 +35,22 @@ test('old Windows and Linux disks and an unknown type get a notice; blank and em
   assert.equal(notice(disk([{ GptType: EFI }, { GptType: MSR }, { GptType: BASIC }, { GptType: RECOVERY }])).title, 'This drive appears to hold a Windows installation.');
   assert.equal(notice(disk([{ GptType: EFI }, { GptType: MSR }])).title, 'This drive may hold an operating system or its start-up files.');
   assert.equal(notice(disk([{ GptType: EFI }, { GptType: ROOT }])).title, 'This drive appears to hold a Linux installation.');
-  assert.deepEqual(notice(disk([{ GptType: '' }])), { title: 'This drive has a partition of unknown type.', found: ['partition 1: its type could not be read'] });
+  assert.deepEqual(notice(disk([{ GptType: '' }])), { title: NOT_CHECKED, found: ['partition 1: its type could not be read'], unread: true });
   assert.deepEqual(notice(disk([{ MbrType: 7, IsActive: true }], { PartitionStyle: 'MBR' })).found, ['partition 1: marked as the active (boot) partition']);
   assert.equal(notice({ Number: 2, PartitionStyle: 'RAW', Partitions: [] }), null);
   assert.equal(notice(disk([{ GptType: MSR }, { GptType: BASIC, Label: 'Data' }])), null);
   assert.equal(notice(disk([{ GptType: BASIC }])), null);
-  assert.equal(notice({ Number: 2, PartitionStyle: 'GPT', Partitions: null }), null);
+});
+
+test('a check that fails is said, and a disk read as empty needs none', () => {
+  const data = disk([{ GptType: BASIC }]), boot = "This PC's boot entries could not be read.", names = 'Its partition names could not be read.';
+  assert.match(NOT_CHECKED, /^Could not check whether this drive holds another Windows or Linux installation\. Make sure it is the right drive\.$/);
+  assert.deepEqual(notice({ Number: 2, PartitionStyle: 'GPT', Partitions: null }), { title: NOT_CHECKED, found: ['Its partitions could not be read.'], unread: true });
+  assert.deepEqual(notice(data, { entriesUnread: true }), { title: NOT_CHECKED, found: [boot], unread: true });
+  assert.deepEqual(notice(data, { names: new Map([[2, null]]) }), { title: NOT_CHECKED, found: [names], unread: true });
+  assert.deepEqual(notice(disk([{ GptType: RECOVERY }]), { entriesUnread: true, names: new Map([[2, null]]) }),
+    { title: 'This drive appears to hold a Windows installation.', found: ['partition 1: Windows recovery partition', boot, names] });
+  assert.equal(notice({ Number: 2, PartitionStyle: 'RAW', Partitions: [] }, { entriesUnread: true }), null);
 });
 
 test('the volume label and the GPT partition name both count', () => {
@@ -62,16 +73,20 @@ test('a boot entry is matched to its disk by partition GUID, or MBR signature an
   assert.equal(notice(disk([{ MbrType: 7 }], { PartitionStyle: 'MBR', Signature: 0xbeef }), { entries: [mbr] }), null);
 });
 
-test('only active entries named in BootOrder are read, and anything unreadable gives no entry', () => {
+test('only active entries named in BootOrder are read, one that is missing is left out, and one that cannot be read is reported', () => {
   const vars = { BootOrder: Buffer.from([1, 0, 0x0a, 0, 3, 0]), Boot0001: bootVariable(), Boot000A: bootVariable({ active: false }), Boot0003: Buffer.from([1, 2]), Boot0002: bootVariable() };
-  assert.equal(bootEntries((name) => vars[name] ?? null).length, 1);
-  assert.deepEqual(bootEntries(() => { throw new Error('ERROR_INVALID_FUNCTION'); }), []);
-  assert.deepEqual(readBootEntries(() => { throw new Error('no binding'); }), []);
+  const all = bootEntries((name) => vars[name] ?? null);
+  assert.equal(all.entries.length, 1); assert.equal(all.unread, true, 'Boot0003 is not a load option');
+  assert.deepEqual(bootEntries((name) => (name === 'BootOrder' ? Buffer.from([1, 0, 9, 0]) : name === 'Boot0001' ? bootVariable() : null)).unread, false, 'Boot0009 does not exist');
+  assert.deepEqual(bootEntries(() => { throw new Error('no read'); }), { entries: [], unread: true });
+  assert.deepEqual(readBootEntries(() => { throw new Error('no binding'); }), { entries: [], unread: true });
   const asked = [];
-  const api = () => ({ process: () => -1, token: (_p, _a, t) => { t[0] = 1; return 1; }, privilege: () => 1, adjust: () => 1, close: () => 1,
+  const api = (missing = 203) => ({ error: () => missing, process: () => -1, token: (_p, _a, t) => { t[0] = 1; return 1; }, privilege: () => 1, adjust: () => 1, close: () => 1,
     variable: (name, _guid, out) => { asked.push(name); const v = vars[name]; if (!v) return 0; v.copy(out); return v.length; } });
-  assert.equal(readBootEntries(api).length, 1);
+  assert.equal(readBootEntries(() => api()).entries.length, 1);
   assert.deepEqual(asked, ['BootOrder', 'Boot0001', 'Boot000A', 'Boot0003']);
+  delete vars.BootOrder;
+  for (const [error, unread] of [[1, false], [203, false], [1314, true], [5, true]]) assert.deepEqual(readBootEntries(() => api(error)), { entries: [], unread }, `error ${error}`);
 });
 
 test('the Windows calls bind', { skip }, () => {
@@ -115,8 +130,8 @@ test('a koffi in a folder above the app is never loaded', async () => {
     writeFileSync(path.join(fake, 'index.js'), "globalThis.fakeKoffiLoaded = true; module.exports = { load: () => ({ func: () => () => 0 }) };");
     const api = () => bindFirmwareApi(root);
     assert.throws(api, /is missing/);
-    assert.deepEqual(readBootEntries(api), []);
-    assert.equal((await readGptNames(3, api)).size, 0);
+    assert.deepEqual(readBootEntries(api), { entries: [], unread: true });
+    assert.equal(await readGptNames(3, api), null);
     assert.equal(globalThis.fakeKoffiLoaded, undefined);
   } finally { jobs.done(); }
 });
@@ -134,7 +149,7 @@ test('a disk that never answers does not hold the list, gets no second read, and
     const t = Date.now();
     const names = await readGptNamesAll([1, 2], { read, limitMs: 200 });
     assert.ok(Date.now() - t < 2000);
-    assert.deepEqual([...names.keys()], [2]);
+    assert.equal(names.get(1), null); assert.equal(names.get(2).get(1), 'boot');
   }
   assert.deepEqual([seen.started, seen.closed], [1, 0]);
   seen.answer();
@@ -143,9 +158,10 @@ test('a disk that never answers does not hold the list, gets no second read, and
   assert.deepEqual([...(await readGptNamesAll([1], { read: async () => new Map([[1, 'x']]), limitMs: 200 })).keys()], [1]);
 });
 
-test('the firmware is read once in a process', () => {
+test('the firmware is read once in a process, and again only after a read that failed', () => {
   let reads = 0;
-  const read = () => { reads++; return []; };
+  const read = () => ({ entries: [], unread: ++reads === 1 });
+  assert.equal(cachedBootEntries(read).unread, true);
   cachedBootEntries(read); cachedBootEntries(read);
-  assert.equal(reads, 1);
+  assert.equal(reads, 2);
 });

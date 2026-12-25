@@ -28,8 +28,9 @@
     q('#erase-section').hidden = !selected && !jobId;
     q('#erase-title').textContent = selected ? display(selected.shownModel || selected.model || selected.path || '') : '';
     if (!plan) { const p = document.createElement('p'); p.className = 'erase-hint'; p.textContent = selected ? 'Load "Drive info & erase plan" to see this drive\'s routes.' : ''; box.append(p); update(); return; }
+    // A check that could not be made is said where an erase can start: reading the boot entries takes the same rights.
     const notice = selected?.systemNotice;
-    if (notice) { const p = document.createElement('p'); p.className = 'erase-warn system-notice'; p.textContent = [notice.title, ...(notice.found ?? [])].map((line) => display(line)).join(' · '); box.append(p); }
+    if (notice && (mode.enabled || !notice.unread)) { const p = document.createElement('p'); p.className = 'erase-warn system-notice'; p.textContent = [notice.title, ...(notice.found ?? [])].map((line) => display(line)).join(' · '); box.append(p); }
     const groups = new Map();
     for (const [tested, label] of [[true, 'Tested on hardware'], [false, 'Experimental: not yet proven on a real drive']]) {
       const group = document.createElement('section'); group.className = 'erase-route-group';
