@@ -8,11 +8,11 @@
 //   node tools/selftest-elevated.mjs --disk 1 --id <uuid> --kind short|extended|abort --serial <OS serial> --token <32 hex>
 // The token is the server's one-time value for this launch; it is echoed in result.json.
 import path from 'node:path';
-import { makeRunDir, writeNew, ID_RE, TOKEN_RE, SERIAL_RE, SERVER_RE, UNTIL_RE, staleLaunch, lockElevatedEnv, checkCleanNode } from '../elevated-paths.js';
-import { listForHelper, KNOWN_RE } from '../helper-disks.js';
-import { queryNvme } from '../nvme-query.js';
-import { sendAdmin } from '../passthru.js';
-import { selfTestCommand, selfTestReadiness, SELF_TEST_CODES } from '../selftest.js';
+import { makeRunDir, writeNew, ID_RE, TOKEN_RE, SERIAL_RE, SERVER_RE, UNTIL_RE, staleLaunch, lockElevatedEnv, checkCleanNode } from '../src/server/elevated-paths.js';
+import { listForHelper, KNOWN_RE } from '../src/drives/helper-disks.js';
+import { queryNvme } from '../src/drives/nvme-query.js';
+import { sendAdmin } from '../src/drives/passthru.js';
+import { selfTestCommand, selfTestReadiness, SELF_TEST_CODES } from '../src/drives/selftest.js';
 
 export const KINDS = Object.freeze(Object.keys(SELF_TEST_CODES));
 // Serial check shared with the scan helper (elevated-paths.js).

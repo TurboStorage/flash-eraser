@@ -7,17 +7,17 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { discover } from '../devices.js';
-import { VERSION } from '../version.js';
-import { queryNvme } from '../nvme-query.js';
-import { readNvmeStack } from '../win-stack.js';
-import { queryOsInfo } from '../os-info.js';
-import { planErase } from '../erase-plan.js';
-import { controllerModelFromPci } from '../controller-id.js';
-import { renderReport, referenceFor } from '../report.js';
-import { cliTemp } from '../app-data.js';
-import { atWorkRefusal, refuseAtWork, typedDisk } from '../linux-at-work.js';
-import { queryDiskPerf } from '../native-probe.js';
+import { discover } from '../src/drives/devices.js';
+import { VERSION } from '../src/server/version.js';
+import { queryNvme } from '../src/drives/nvme-query.js';
+import { readNvmeStack } from '../src/windows/win-stack.js';
+import { queryOsInfo } from '../src/server/os-info.js';
+import { planErase } from '../src/erase/erase-plan.js';
+import { controllerModelFromPci } from '../src/drives/controller-id.js';
+import { renderReport, referenceFor } from '../src/drives/report.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { atWorkRefusal, refuseAtWork, typedDisk } from '../src/linux/linux-at-work.js';
+import { queryDiskPerf } from '../src/drives/native-probe.js';
 const run = promisify(execFile);
 
 export async function collect({ disk, device: devPath, sudoNvme = false }, { platform = process.platform, deps = {} } = {}) {

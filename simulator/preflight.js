@@ -1,4 +1,4 @@
-import { sameReportedIdentifier } from '../identifiers.js';
+import { sameReportedIdentifier } from '../src/drives/identifiers.js';
 // Simulation only. A successful evaluation is not permission to operate a real device.
 const methods = new Set(['simulated-overwrite', 'simulated-sanitize']);
 const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 256;

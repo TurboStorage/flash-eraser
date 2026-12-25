@@ -13,14 +13,14 @@
 // settle sends no erase: it follows or concludes an earlier job, and may write saved test blocks back.
 // Run as administrator (Windows) or root (Linux).
 import { openSync } from 'node:fs';
-import { atWorkRefusal, busyForErase, linkedPath } from '../linux-at-work.js';
+import { atWorkRefusal, busyForErase, linkedPath } from '../src/linux/linux-at-work.js';
 import { writeFile } from 'node:fs/promises';
-import { cliTemp } from '../app-data.js';
-import { discover } from '../devices.js';
-import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { METHODS, unitsText } from '../scsi-sanitize-flow.js';
-import { shellArg } from '../shell-arg.js';
-import { TOOL } from '../version.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { discover } from '../src/drives/devices.js';
+import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { METHODS, unitsText } from '../src/scsi/scsi-sanitize-flow.js';
+import { shellArg } from '../src/server/shell-arg.js';
+import { TOOL } from '../src/server/version.js';
 
 export const ACTIONS = Object.freeze(['preview', 'erase', 'settle']);
 
@@ -93,7 +93,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   const found = findDrive(await find(), a, platform);
   const listed = driveIdentity(found);
   const change = a.action !== 'preview' && a.execute;
-  const { runScsi } = await import(platform === 'win32' ? '../win-scsi-io.js' : '../linux-scsi-io.js');
+  const { runScsi } = await import(platform === 'win32' ? '../src/windows/win-scsi-io.js' : '../src/linux/linux-scsi-io.js');
   if (change && platform === 'linux') {
     const tryOpen = deps.openExclusive ?? (deps.exec || deps.open || find !== discover ? null : openSync);
     const taken = tryOpen && busyForErase(found, { check: deps.atWork ?? atWorkRefusal, open: tryOpen, close: deps.closeExclusive });

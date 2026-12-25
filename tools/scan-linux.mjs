@@ -5,12 +5,12 @@
 // Modes: quick, full, fingerprint, verify (with --expect zeros|ones|pattern:<hex>|seed:<scanSeed>), precise.
 // Options: --threads N, --samples N, --chunk-mib 1|4|16, --no-hash, --reread, --progress <file>, --stop <file>.
 import { writeFile } from 'node:fs/promises';
-import { runLinuxScan } from '../linux-scan.js';
-import { getMode, summarizeScan } from '../media-scan.js';
-import { cliTemp } from '../app-data.js';
-import { discover } from '../devices.js';
-import { atWorkRefusal, refuseAtWork, watchAtWork, linkedPath, wholeDisk } from '../linux-at-work.js';
-import { TOOL } from '../version.js';
+import { runLinuxScan } from '../src/linux/linux-scan.js';
+import { getMode, summarizeScan } from '../src/scan/media-scan.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { discover } from '../src/drives/devices.js';
+import { atWorkRefusal, refuseAtWork, watchAtWork, linkedPath, wholeDisk } from '../src/linux/linux-at-work.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { dev: null, file: null, mode: 'fingerprint', threads: null, samples: null, chunkMiB: 4, hash: null, reread: null, expect: null, pattern: null, progress: null, stop: null, report: null };

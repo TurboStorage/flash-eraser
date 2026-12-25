@@ -9,14 +9,14 @@
 // (default sample; capacity reads every block back and reports fake capacity or misdirected writes,
 // and needs a standard whose last pass is random), --samples N (default 4096), --report <file.json>.
 import { writeFile } from 'node:fs/promises';
-import { overwriteLinux } from '../linux-overwrite.js';
-import { STANDARDS, getStandard, DEFAULT_STANDARD } from '../overwrite-standards.js';
-import { cliTemp } from '../app-data.js';
-import { namedDrive, tellNotice } from '../erase-confirm.js';
-import { withKeepPowered } from '../erase-notes.js';
-import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
-import { discover } from '../devices.js';
-import { TOOL } from '../version.js';
+import { overwriteLinux } from '../src/linux/linux-overwrite.js';
+import { STANDARDS, getStandard, DEFAULT_STANDARD } from '../src/erase/overwrite-standards.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { namedDrive, tellNotice } from '../src/erase/erase-confirm.js';
+import { withKeepPowered } from '../src/erase/erase-notes.js';
+import { atWorkRefusal, refuseAtWork } from '../src/linux/linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { serial: null, standard: DEFAULT_STANDARD, execute: false, confirm: null, verify: 'sample', samples: 4096, report: null };

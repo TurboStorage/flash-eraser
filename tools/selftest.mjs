@@ -3,12 +3,12 @@
 //   node tools/selftest.mjs --disk 3                          status (works unprivileged on Windows)
 //   node tools/selftest.mjs --disk 3 --start short --execute  (administrator)
 //   sudo node tools/selftest.mjs --device /dev/nvme1n1 --start extended --execute
-import { discover } from '../devices.js';
-import { queryNvme, resolveLinuxController } from '../nvme-query.js';
-import { sendAdmin } from '../passthru.js';
-import { selfTestCommand, selfTestReadiness, describeSelfTestLog } from '../selftest.js';
-import { cliTemp } from '../app-data.js';
-import { atWorkRefusal, refuseAtWork, typedDisk } from '../linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { queryNvme, resolveLinuxController } from '../src/drives/nvme-query.js';
+import { sendAdmin } from '../src/drives/passthru.js';
+import { selfTestCommand, selfTestReadiness, describeSelfTestLog } from '../src/drives/selftest.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { atWorkRefusal, refuseAtWork, typedDisk } from '../src/linux/linux-at-work.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, device: null, start: null, execute: false };

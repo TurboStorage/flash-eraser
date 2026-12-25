@@ -5,18 +5,18 @@
 //   node tools/overwrite-win.mjs --disk 1
 //   node tools/overwrite-win.mjs --disk 1 --serial <serial> --execute --confirm ERASE [--verify full] [--progress C:\path\progress.json]
 // Options: --standard <id> (default nist-800-88-clear; --standard list prints them), --verify sample|full|capacity (default sample; capacity reads every block back and reports fake capacity or misdirected writes, last pass must be random), --samples N (default 4096), --report <file.json>.
-import { STANDARDS, getStandard } from '../overwrite-standards.js';
+import { STANDARDS, getStandard } from '../src/erase/overwrite-standards.js';
 import { writeFile } from 'node:fs/promises';
-import { discover } from '../devices.js';
-import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { runOverwrite, VERIFY_MODES } from '../win-overwrite.js';
-import { querySelfTestPoll } from '../nvme-query.js';
-import { selfTestCheck, driveLabel } from '../erase-plan.js';
-import { cliTemp } from '../app-data.js';
-import { withKeepPowered } from '../erase-notes.js';
-import { windowsIdentityAmbiguous } from '../identifiers.js';
-import { overwriteAssurance } from '../assurance.js';
-import { TOOL } from '../version.js';
+import { discover } from '../src/drives/devices.js';
+import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { runOverwrite, VERIFY_MODES } from '../src/windows/win-overwrite.js';
+import { querySelfTestPoll } from '../src/drives/nvme-query.js';
+import { selfTestCheck, driveLabel } from '../src/erase/erase-plan.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { withKeepPowered } from '../src/erase/erase-notes.js';
+import { windowsIdentityAmbiguous } from '../src/drives/identifiers.js';
+import { overwriteAssurance } from '../src/erase/assurance.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, standard: 'nist-800-88-clear', execute: false, confirm: null, serial: null, verify: 'sample', samples: 4096, progress: null, report: null };

@@ -9,9 +9,9 @@
 // One-time --token and the serial the helper saw.
 //   node tools/scan-elevated.mjs --disk 1 --id <uuid> --stop-dir <app>\data\scans --opts <base64 JSON> --serial <OS serial> --token <32 hex>
 import path from 'node:path';
-import { runScan } from '../media-scan.js';
-import { listForHelper, KNOWN_RE } from '../helper-disks.js';
-import { makeRunDir, runDirPath, writeNew, lockElevatedEnv, checkCleanNode, SERIAL_RE, TOKEN_RE, SERVER_RE, UNTIL_RE, staleLaunch } from '../elevated-paths.js';
+import { runScan } from '../src/scan/media-scan.js';
+import { listForHelper, KNOWN_RE } from '../src/drives/helper-disks.js';
+import { makeRunDir, runDirPath, writeNew, lockElevatedEnv, checkCleanNode, SERIAL_RE, TOKEN_RE, SERVER_RE, UNTIL_RE, staleLaunch } from '../src/server/elevated-paths.js';
 
 // Elevated runs: progress and result in the run folder. Dev and test runs (not elevated): all in dir.
 export const scanPaths = (dir, id) => ({ out: path.join(dir, `flash-eraser-scan-${id}.json`), progress: path.join(dir, `flash-eraser-scan-${id}.progress.json`), stop: path.join(dir, `flash-eraser-scan-${id}.stop`) });

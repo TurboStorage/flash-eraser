@@ -11,14 +11,14 @@
 //   sudo node tools/tcg-erase.mjs --serial <serial> --restore-markers <job-id>                                     (preview)
 //   sudo node tools/tcg-erase.mjs --serial <serial> --restore-markers <job-id> --execute --confirm ERASE
 import { writeFile } from 'node:fs/promises';
-import { tcgEraseLinux, tcgStatusLinux, tcgRestoreLinux } from '../linux-tcg.js';
-import { FLOWS, resolvePsid, takeEnvSecrets } from '../tcg-erase.js';
-import { cliTemp } from '../app-data.js';
-import { namedDrive, tellNotice } from '../erase-confirm.js';
-import { withKeepPowered } from '../erase-notes.js';
-import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
-import { discover } from '../devices.js';
-import { TOOL } from '../version.js';
+import { tcgEraseLinux, tcgStatusLinux, tcgRestoreLinux } from '../src/linux/linux-tcg.js';
+import { FLOWS, resolvePsid, takeEnvSecrets } from '../src/tcg/tcg-erase.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { namedDrive, tellNotice } from '../src/erase/erase-confirm.js';
+import { withKeepPowered } from '../src/erase/erase-notes.js';
+import { atWorkRefusal, refuseAtWork } from '../src/linux/linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { TOOL } from '../src/server/version.js';
 
 const JOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

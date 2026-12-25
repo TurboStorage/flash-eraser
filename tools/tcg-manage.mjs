@@ -14,17 +14,17 @@
 // Windows: not wired yet (the Windows TCG helper writes erase markers to the disk; a management
 // helper without them is needed first).
 import { writeFile } from 'node:fs/promises';
-import { linuxInUse } from '../target-prep.js';
-import { ACTIONS, opalAction } from '../tcg-opal.js';
-import { cliTemp } from '../app-data.js';
-import { experimentalNotice } from '../experimental.js';
-import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { secretReader, takeEnvSecrets } from '../tcg-erase.js';
-import { atWorkRefusal, refuseAtWork } from '../linux-at-work.js';
-import { discover } from '../devices.js';
-import { controllerScopeBlockers, holdExclusive } from '../erase-exec.js';
-import { nvmeChange } from '../linux-recheck.js';
-import { TOOL } from '../version.js';
+import { linuxInUse } from '../src/erase/target-prep.js';
+import { ACTIONS, opalAction } from '../src/tcg/tcg-opal.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { experimentalNotice } from '../src/erase/experimental.js';
+import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { secretReader, takeEnvSecrets } from '../src/tcg/tcg-erase.js';
+import { atWorkRefusal, refuseAtWork } from '../src/linux/linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { controllerScopeBlockers, holdExclusive } from '../src/erase/erase-exec.js';
+import { nvmeChange } from '../src/linux/linux-recheck.js';
+import { TOOL } from '../src/server/version.js';
 
 // What the action needs to know about the drive (erase-exec.js inspect: identity, controller, TCG
 // Level 0 Discovery, in-use state of every namespace on the controller), and why it must not run.
@@ -48,7 +48,7 @@ export function blockersFor(st, action, { root = process.getuid?.() === 0 } = {}
   return [...new Set(b)];
 }
 async function defaultInspect(serial) {
-  const { inspect, nvmeRunner } = await import('../erase-exec.js'), { baseComId } = await import('../tcg-erase.js');
+  const { inspect, nvmeRunner } = await import('../src/erase/erase-exec.js'), { baseComId } = await import('../src/tcg/tcg-erase.js');
   const nvme = nvmeRunner(), st = await inspect(serial, { nvme });
   return { ...st, device: st.device.path, deviceEntry: st.device, comId: baseComId(st.tcg?.discovery), nvme };
 }
@@ -114,7 +114,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
       const changed = await nvmeChange(state, st.nvme, { discoverDevices: deps.discover ?? discover, link: deps.link });
       if (changed) r = { ...preview, sent: false, refused: [changed] };
       else {
-        const t = deps.transport ? deps.transport(st.controller) : (await import('../linux-tcg.js')).linuxTcgTransport(st.controller, st.nvme);
+        const t = deps.transport ? deps.transport(st.controller) : (await import('../src/linux/linux-tcg.js')).linuxTcgTransport(st.controller, st.nvme);
         try { r = { ...preview, sent: true, ...(await opalAction({ transport: t, comId: st.comId, action: a.action, range: a.range, passwords, serial: st.id.serial, hash: a.hash })) }; }
         catch (e) { r = { ...preview, sent: null, ok: false, error: e.message, note: 'Read the drive again (TCG state) to learn what changed.' }; }
       }

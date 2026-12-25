@@ -1,6 +1,6 @@
 // The drive interface of ata-erase-flow.js over the simulated drive: what is read from it, sent to it and written to
 // it. The storage calls of the same interface come from ata-sim-storage.js.
-import { buildAtaWrite } from '../ata-erase-commands.js';
+import { buildAtaWrite } from '../src/ata/ata-erase-commands.js';
 import { storageCalls } from './ata-sim-storage.js';
 
 const SECTOR = 512;

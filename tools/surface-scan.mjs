@@ -5,11 +5,11 @@
 //   sudo node tools/surface-scan.mjs --device /dev/nvme0n1 --samples 1024
 //   add --json <file> to save the full result
 import { writeFile } from 'node:fs/promises';
-import { discover } from '../devices.js';
-import { scanPlan, runScan, openReadOnly, latencyMap, BUCKETS_MS } from '../surface-scan.js';
-import { cliTemp } from '../app-data.js';
-import { atWorkRefusal, refuseAtWork, watchAtWork, typedDisk } from '../linux-at-work.js';
-import { TOOL } from '../version.js';
+import { discover } from '../src/drives/devices.js';
+import { scanPlan, runScan, openReadOnly, latencyMap, BUCKETS_MS } from '../src/scan/surface-scan.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { atWorkRefusal, refuseAtWork, watchAtWork, typedDisk } from '../src/linux/linux-at-work.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, device: null, mode: 'sample', samples: 4096, chunkMiB: 1, json: null };

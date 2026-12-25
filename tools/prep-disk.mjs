@@ -6,9 +6,9 @@
 //   node tools/prep-disk.mjs --disk 3 --action online  --execute --confirm-serial <serial>
 // check: lock and unlock every volume (changes nothing). prepare: lock, dismount, take the
 // disk offline until reboot. online: bring it back. Needs an administrator shell.
-import { discover } from '../devices.js';
-import { runWindowsPrep, ACTIONS } from '../win-prep.js';
-import { cliTemp } from '../app-data.js';
+import { discover } from '../src/drives/devices.js';
+import { runWindowsPrep, ACTIONS } from '../src/windows/win-prep.js';
+import { cliTemp } from '../src/server/app-data.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, action: null, execute: false, confirmSerial: null };

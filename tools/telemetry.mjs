@@ -8,11 +8,11 @@
 //   node tools/telemetry.mjs --disk 1 --events              Persistent Event Log (establishes and then releases a reporting context)
 //   sudo node tools/telemetry.mjs --device /dev/nvme0n1 --events --json
 import { writeFile } from 'node:fs/promises';
-import { discover } from '../devices.js';
-import { queryNvme, resolveLinuxController } from '../nvme-query.js';
-import { telemetrySupport, readTelemetry, readPersistentEvents, DEFAULT_MAX_BYTES } from '../telemetry.js';
-import { cliTemp } from '../app-data.js';
-import { atWorkRefusal, refuseAtWork, typedDisk } from '../linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { queryNvme, resolveLinuxController } from '../src/drives/nvme-query.js';
+import { telemetrySupport, readTelemetry, readPersistentEvents, DEFAULT_MAX_BYTES } from '../src/drives/telemetry.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { atWorkRefusal, refuseAtWork, typedDisk } from '../src/linux/linux-at-work.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, device: null, log: 'host', area: 0, create: false, execute: false, events: false, out: null, json: false, maxBytes: DEFAULT_MAX_BYTES };

@@ -6,7 +6,7 @@
 // drive that does not. quietAfterFailure is a drive whose REQUEST SENSE shows nothing after a failure.
 // Storage (job records) is a plain object that outlives an adapter, as files outlive the app.
 import { createHash } from 'node:crypto';
-import { scsiCommand } from '../scsi-commands.js';
+import { scsiCommand } from '../src/scsi/scsi-commands.js';
 
 const ORIGINALS = new Map();
 const MARKER = Buffer.from('FLASH-ERASER-MARKER');

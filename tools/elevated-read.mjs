@@ -5,13 +5,13 @@
 // writing command of any kind.
 //   node tools/elevated-read.mjs --disk 1 --id <uuid> --token <32 hex>   (result: <app>\data\runs\FlashEraser-run-<uuid>\result.json, admin-owned run folder)
 import path from 'node:path';
-import { makeRunDir, writeNew, ID_RE, TOKEN_RE, SERVER_RE, UNTIL_RE, staleLaunch, lockElevatedEnv, checkCleanNode } from '../elevated-paths.js';
+import { makeRunDir, writeNew, ID_RE, TOKEN_RE, SERVER_RE, UNTIL_RE, staleLaunch, lockElevatedEnv, checkCleanNode } from '../src/server/elevated-paths.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { discover, windowsPowershellPath } from '../devices.js';
-import { queryNvme } from '../nvme-query.js';
-import { bitlockerPs } from '../encryption.js';
-import { marksHeld } from '../helper-disks.js';
+import { discover, windowsPowershellPath } from '../src/drives/devices.js';
+import { queryNvme } from '../src/drives/nvme-query.js';
+import { bitlockerPs } from '../src/drives/encryption.js';
+import { marksHeld } from '../src/drives/helper-disks.js';
 const run = promisify(execFile);
 
 // --token: the server's one-time value for this launch, echoed in result.json.

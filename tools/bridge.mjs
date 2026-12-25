@@ -2,12 +2,12 @@
 // Read the NVMe drive inside a USB enclosure through its bridge chip (read-only).
 //   node tools/bridge.mjs --disk 4                 (administrator PowerShell)
 //   sudo node tools/bridge.mjs --device /dev/sdb   (needs sg3-utils)
-import { discover } from '../devices.js';
-import { findUsbBridge, queryBridgeRaw } from '../bridges.js';
-import { decodeAll } from '../nvme-decode.js';
-import { checkIdentity } from '../nvme-query.js';
-import { cliTemp } from '../app-data.js';
-import { atWorkRefusal, refuseAtWork, typedDisk } from '../linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { findUsbBridge, queryBridgeRaw } from '../src/drives/bridges.js';
+import { decodeAll } from '../src/drives/nvme-decode.js';
+import { checkIdentity } from '../src/drives/nvme-query.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { atWorkRefusal, refuseAtWork, typedDisk } from '../src/linux/linux-at-work.js';
 
 export async function main(argv, { platform = process.platform, out = console.log, deps = {} } = {}) {
   const i = argv.indexOf(platform === 'win32' ? '--disk' : '--device');

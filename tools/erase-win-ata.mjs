@@ -10,13 +10,13 @@
 //                     --hex: it is given as hex bytes (1 to 32), for bytes that cannot be typed
 // A job's password is written to the console itself (CONOUT$), never to standard output or error.
 import { closeSync, openSync, writeSync } from 'node:fs';
-import { discover } from '../devices.js';
-import { runAta, ATA_ACTIONS } from '../win-ata-run.js';
-import { WINDOWS_NOTE, USB_NOTE } from '../win-ata-io.js';
-import { METHODS } from '../ata-erase-flow.js';
-import { driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { Secret, secretFromHex } from '../ata-secret.js';
-import { cliTemp } from '../app-data.js';
+import { discover } from '../src/drives/devices.js';
+import { runAta, ATA_ACTIONS } from '../src/windows/win-ata-run.js';
+import { WINDOWS_NOTE, USB_NOTE } from '../src/windows/win-ata-io.js';
+import { METHODS } from '../src/ata/ata-erase-flow.js';
+import { driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { Secret, secretFromHex } from '../src/ata/ata-secret.js';
+import { cliTemp } from '../src/server/app-data.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, serial: null, action: 'erase', method: null, job: null, execute: false, confirm: null, passwordStdin: false, master: false, hex: false };

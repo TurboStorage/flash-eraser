@@ -1,6 +1,6 @@
 // The made-up storage of a simulated job: password files, saved blocks and job records, as calls of the drive
 // interface of ata-erase-flow.js. It lives in a plain object that outlives an adapter, as files outlive the app.
-import { Secret } from '../ata-secret.js';
+import { Secret } from '../src/ata/ata-secret.js';
 
 const copy = (value) => (value === undefined || value === null ? value : structuredClone(value));
 

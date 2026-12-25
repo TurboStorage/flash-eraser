@@ -21,22 +21,22 @@
 // process; see win-erase.js and win-restore.js. What has run on hardware: docs/HARDWARE-VALIDATION.md.
 import { writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { discover } from '../devices.js';
-import { CONFIRM_WORD, driveIdentity, namedDrive, requireNamed, noticeText } from '../erase-confirm.js';
-import { queryNvme, querySanitizeProgress } from '../nvme-query.js';
-import { followSanitize } from '../erase-jobs.js';
-import { FIRMWARE_HINT, duration, progressWatch, sanitizeEstimate, SANACT, stallAfterSeconds, withKeepPowered, withStall } from '../erase-notes.js';
-import { planErase } from '../erase-plan.js';
-import { runWindowsErase, WIN_METHODS, WIN_SANITIZE_BUILD, ROUTES, NVME_ROUTE_BLOCKED, defaultRoute } from '../win-erase.js';
-import { runWindowsFormat } from '../win-format.js';
-import { TRANSLATED_FORMAT_METHODS } from '../windows-erase-transports.js';
-import { readNvmeStack } from '../win-stack.js';
-import { experimentalNotice } from '../experimental.js';
-import { findSavedBlocks, savedBlocksAdvice, runRestore, JOB_RE, jobRecordBlocker } from '../win-restore.js';
-import { cliTemp, dataPath } from '../app-data.js';
-import { manifestPathFor } from '../win-manifest.js';
-import { windowsIdentityAmbiguous } from '../identifiers.js';
-import { TOOL } from '../version.js';
+import { discover } from '../src/drives/devices.js';
+import { CONFIRM_WORD, driveIdentity, namedDrive, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { queryNvme, querySanitizeProgress } from '../src/drives/nvme-query.js';
+import { followSanitize } from '../src/erase/erase-jobs.js';
+import { FIRMWARE_HINT, duration, progressWatch, sanitizeEstimate, SANACT, stallAfterSeconds, withKeepPowered, withStall } from '../src/erase/erase-notes.js';
+import { planErase } from '../src/erase/erase-plan.js';
+import { runWindowsErase, WIN_METHODS, WIN_SANITIZE_BUILD, ROUTES, NVME_ROUTE_BLOCKED, defaultRoute } from '../src/windows/win-erase.js';
+import { runWindowsFormat } from '../src/windows/win-format.js';
+import { TRANSLATED_FORMAT_METHODS } from '../src/windows/windows-erase-transports.js';
+import { readNvmeStack } from '../src/windows/win-stack.js';
+import { experimentalNotice } from '../src/erase/experimental.js';
+import { findSavedBlocks, savedBlocksAdvice, runRestore, JOB_RE, jobRecordBlocker } from '../src/windows/win-restore.js';
+import { cliTemp, dataPath } from '../src/server/app-data.js';
+import { manifestPathFor } from '../src/windows/win-manifest.js';
+import { windowsIdentityAmbiguous } from '../src/drives/identifiers.js';
+import { TOOL } from '../src/server/version.js';
 
 // The erase call returns only when the drive has finished, so the percentage is read beside it, on the same schedule as
 // a guided job (erase-jobs.js followSanitize). One line per standstill goes to standard error; nothing else is sent.

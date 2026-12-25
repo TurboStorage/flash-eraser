@@ -13,12 +13,12 @@
 // on each of them while the command runs: run it as root (sudo node tools/erase.mjs ...) or as an
 // account that may read the block devices.
 import { writeFile } from 'node:fs/promises';
-import { step, ACTIONS, METHODS } from '../erase-exec.js';
-import { cliTemp } from '../app-data.js';
-import { namedDrive, tellNotice } from '../erase-confirm.js';
-import { atWorkRefusal, holdAtWork, noMark, refuseAtWork } from '../linux-at-work.js';
-import { discover } from '../devices.js';
-import { TOOL } from '../version.js';
+import { step, ACTIONS, METHODS } from '../src/erase/erase-exec.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { namedDrive, tellNotice } from '../src/erase/erase-confirm.js';
+import { atWorkRefusal, holdAtWork, noMark, refuseAtWork } from '../src/linux/linux-at-work.js';
+import { discover } from '../src/drives/devices.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { serial: null, action: null, execute: false, confirm: null, ses: 1, method: null, report: null };

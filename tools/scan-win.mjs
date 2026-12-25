@@ -9,9 +9,9 @@
 // Options: --offset/--length <bytes> (multiples of 4096), --region-gib <n>, --chunk-mib 1|2|4|8|16,
 //   --no-hash, --progress <file>, --report <file.json>, --file <path> (scan an image file instead).
 import { readFile, writeFile } from 'node:fs/promises';
-import { runScan, compareScans } from '../media-scan.js';
-import { cliTemp } from '../app-data.js';
-import { TOOL } from '../version.js';
+import { runScan, compareScans } from '../src/scan/media-scan.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, file: null, offset: 0, length: null, regionGiB: 1, chunkMiB: 4, hash: true, expect: 'none', pattern: null, seed: null, progress: null, report: null, compare: null };

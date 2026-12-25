@@ -12,13 +12,13 @@
 // The temporary password of a job is written to the terminal (/dev/tty) only, never to stdout or stderr. With no
 // terminal it cannot be shown, and then no password is set.
 import { openSync, writeSync, closeSync } from 'node:fs';
-import { runAta, readIdentifySerial, ATA_ACTIONS, CHANGING } from '../linux-ata-run.js';
-import { driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { cliTemp } from '../app-data.js';
-import { METHODS } from '../ata-erase-flow.js';
-import { discover } from '../devices.js';
-import { Secret } from '../ata-secret.js';
-import { atWorkRefusal, busyForErase } from '../linux-at-work.js';
+import { runAta, readIdentifySerial, ATA_ACTIONS, CHANGING } from '../src/linux/linux-ata-run.js';
+import { driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { METHODS } from '../src/ata/ata-erase-flow.js';
+import { discover } from '../src/drives/devices.js';
+import { Secret } from '../src/ata/ata-secret.js';
+import { atWorkRefusal, busyForErase } from '../src/linux/linux-at-work.js';
 
 export function parseArgs(argv) {
   const a = { serial: null, action: null, method: null, execute: false, confirm: null, job: null, typed: null };

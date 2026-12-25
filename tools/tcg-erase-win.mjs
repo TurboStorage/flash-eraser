@@ -8,16 +8,16 @@
 // it marks to data\jobs\<job>.markers.json; after an unknown result see tools/erase-win.mjs --status
 // and --restore-markers.
 import { writeFile } from 'node:fs/promises';
-import { discover } from '../devices.js';
-import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../erase-confirm.js';
-import { queryNvme } from '../nvme-query.js';
-import { planErase } from '../erase-plan.js';
-import { baseComId, FLOWS, resolvePsid, takeEnvSecrets } from '../tcg-erase.js';
-import { runWindowsTcgRevert } from '../win-tcg.js';
-import { cliTemp } from '../app-data.js';
-import { withKeepPowered } from '../erase-notes.js';
-import { windowsIdentityAmbiguous } from '../identifiers.js';
-import { TOOL } from '../version.js';
+import { discover } from '../src/drives/devices.js';
+import { CONFIRM_WORD, driveIdentity, requireNamed, noticeText } from '../src/erase/erase-confirm.js';
+import { queryNvme } from '../src/drives/nvme-query.js';
+import { planErase } from '../src/erase/erase-plan.js';
+import { baseComId, FLOWS, resolvePsid, takeEnvSecrets } from '../src/tcg/tcg-erase.js';
+import { runWindowsTcgRevert } from '../src/windows/win-tcg.js';
+import { cliTemp } from '../src/server/app-data.js';
+import { withKeepPowered } from '../src/erase/erase-notes.js';
+import { windowsIdentityAmbiguous } from '../src/drives/identifiers.js';
+import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
   const a = { disk: null, flow: null, psid: null, execute: false, confirm: null, serial: null, report: null };

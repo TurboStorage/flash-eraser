@@ -10,12 +10,12 @@
 // Before writing, prepareLinux re-reads the disk: mounts, swap, holders, and the serial confirmed here
 // (refused if another disk reports the same serial or the name now points at another disk).
 import { statSync } from 'node:fs';
-import { holdersLinux, unmountLinux, powerOffLinux, prepareLinux, diskIdentityLinux } from '../linux-drive.js';
-import { validateFormat } from '../format-options.js';
-import { CONFIRM_WORD, requireNamed, tellNotice } from '../erase-confirm.js';
-import { discover } from '../devices.js';
-import { shQuote } from '../identifiers.js';
-import { cliTemp } from '../app-data.js';
+import { holdersLinux, unmountLinux, powerOffLinux, prepareLinux, diskIdentityLinux } from '../src/linux/linux-drive.js';
+import { validateFormat } from '../src/drives/format-options.js';
+import { CONFIRM_WORD, requireNamed, tellNotice } from '../src/erase/erase-confirm.js';
+import { discover } from '../src/drives/devices.js';
+import { shQuote } from '../src/drives/identifiers.js';
+import { cliTemp } from '../src/server/app-data.js';
 
 export function parseArgs(argv) {
   const a = { action: null, target: null, fs: 'ext4', table: 'GPT', label: '', unit: 0, discard: true, full: false, execute: false, confirm: null, serial: null };
