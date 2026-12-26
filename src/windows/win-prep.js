@@ -11,6 +11,10 @@
 //      FSCTL_LOCK_VOLUME it, trying for about 10 s. If any lock fails, unlock and close all,
 //      change nothing, report what refused. A lock only succeeds when no other handle is
 //      open on the volume, so it doubles as the "is anything using it" test.
+//      The disk itself has users without a volume: a virtual PC with a raw disk, any program that opened
+//      \\.\PhysicalDriveN. With the volumes locked the disk is opened once for this program alone, which Windows refuses
+//      while somebody else has it open for reading or writing. Hyper-V and WSL take a disk below that level. Windows gives
+//      their virtual PC the right to the disk instead, and that entry in the disk's access list is what is looked for.
 //   3. FSCTL_DISMOUNT_VOLUME each locked volume (never dismount without the lock: a forced
 //      dismount invalidates other programs' open files).
 //   4. IOCTL_DISK_SET_DISK_ATTRIBUTES, DISK_ATTRIBUTE_OFFLINE, Persist = FALSE, so a reboot
@@ -38,8 +42,10 @@ export const STEPS = Object.freeze({
 });
 
 const CSHARP = String.raw`
-using System; using System.Collections.Generic; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading; using Microsoft.Win32.SafeHandles;
+using System; using System.Collections.Generic; using System.ComponentModel; using System.Runtime.InteropServices; using System.Security.AccessControl; using System.Threading; using Microsoft.Win32.SafeHandles;
 public static class FlashEraserPrep {
+  [DllImport("advapi32.dll", SetLastError=true)]
+  static extern bool GetKernelObjectSecurity(SafeFileHandle h, uint what, byte[] sd, int len, out int need);
   [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
   static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
   [DllImport("kernel32.dll", SetLastError=true)]
@@ -55,7 +61,8 @@ public static class FlashEraserPrep {
   public static List<SafeFileHandle> Locked = new List<SafeFileHandle>();
   // Volume paths come without the trailing backslash (\\?\Volume{GUID}).
   // Windows services (link tracking) let go of a volume a few seconds after the first lock request, so keep trying for about 10 s.
-  public static string LockAll(string[] volumes, int tries) {
+  // disks: nobody else may have these open; this program must not hold them itself.
+  public static string LockAll(string[] volumes, int tries, params int[] disks) {
     foreach (string v in volumes) {
       SafeFileHandle h; try { h = Open(v); } catch (Exception e) { UnlockAll(); return v + ": open failed: " + e.Message; }
       string err = null;
@@ -63,7 +70,39 @@ public static class FlashEraserPrep {
       if (err != null) { h.Dispose(); UnlockAll(); return v + ": lock refused (in use): " + err; }
       Locked.Add(h);
     }
+    foreach (int d in disks) { string who = OpenElsewhere(d, tries); if (who != null) { UnlockAll(); return who; } }
     return null;
+  }
+  // Opens the disk with no sharing and closes it again. ERROR_SHARING_VIOLATION (32): somebody has it open. Programs that
+  // only look at a disk let go within moments, so a user has to stay for all tries, half a second apart.
+  static string OpenElsewhere(int disk, int tries) {
+    string p = "\\\\.\\PhysicalDrive" + disk;
+    for (int i = 0; ; i++) {
+      using (SafeFileHandle h = CreateFileW(p, 0xC0000000u, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+        int e = Marshal.GetLastWin32Error();
+        if (!h.IsInvalid) return null;
+        if (e != 32) return p + ": whether another program has the disk open could not be checked: " + new Win32Exception(e).Message;
+      }
+      if (i + 1 >= tries) return p + ": lock refused (in use): another program has the disk open";
+      Thread.Sleep(500);
+    }
+  }
+  // Once more when the disk is offline, right before this program opens it to write.
+  public static void SoleUse(int disk) { string who = OpenElsewhere(disk, 4); if (who != null) throw new InvalidOperationException(who); }
+  // sd: a security descriptor as Windows returns it. Every virtual PC has an account S-1-5-83-1-...; Hyper-V and WSL enter it
+  // in the access list of a disk they hand over, and take it out when they give the disk back.
+  public static bool GivenToVirtualPc(byte[] sd) {
+    RawAcl acl = new RawSecurityDescriptor(sd, 0).DiscretionaryAcl;
+    if (acl == null) throw new ArgumentException("the disk has no access list");
+    foreach (GenericAce a in acl) { KnownAce k = a as KnownAce; if (k != null && k.SecurityIdentifier.Value.StartsWith("S-1-5-83-", StringComparison.Ordinal)) return true; }
+    return false;
+  }
+  public static string VirtualPc(int disk) { using (SafeFileHandle h = HoldRead(disk)) return VirtualPc(h, disk); }
+  // Why the disk on this handle is refused, or "".
+  public static string VirtualPc(SafeFileHandle h, int disk) {
+    byte[] sd = new byte[65536]; int need;
+    if (!GetKernelObjectSecurity(h, 4, sd, sd.Length, out need)) throw new Win32Exception(Marshal.GetLastWin32Error()); // DACL_SECURITY_INFORMATION
+    return GivenToVirtualPc(sd) ? "a virtual PC (WSL or Hyper-V) has this disk. For WSL run: wsl --unmount \\\\.\\PHYSICALDRIVE" + disk + ". In Hyper-V remove the disk from the virtual PC. Then refresh. If no virtual PC uses it any more, restart the PC." : "";
   }
   public static void UnlockAll() { foreach (SafeFileHandle h in Locked) { try { Io(h, 0x9001C, null); } catch { } h.Dispose(); } Locked.Clear(); }
   public static void DismountAll() { foreach (SafeFileHandle h in Locked) Io(h, 0x90020, null); }
@@ -185,7 +224,8 @@ ${needLength === null ? '' : `  if (${needLength}) {
     if ($null -eq $hl) { $o.identityChanged = $true; throw 'refusing: serial number or size not read on the open handle; nothing was sent' }
   }
   if ($null -ne $hl -and $boundLength -ge 0 -and `}${needLength === null ? '  if (' : ''}$hl -ne $boundLength) { $o.identityChanged = $true; throw 'refusing: the size on the open handle is not the confirmed size; nothing was sent' }
-${notSystemPs('$gd')}`;
+${notSystemPs('$gd')}
+${virtualPcPs(`$th, ${diskNumber}`)}`;
 }
 
 // expected (erase-confirm.js): the model and size that were shown; each one given must be what Get-Disk reports now.
@@ -209,8 +249,13 @@ ${ownDiskOnly ? '' : `  $allDisks = @(Get-Disk)
   }
 `}${shownPs(expected)}  $o.model = $d.FriendlyName; $o.busType = [string]$d.BusType; $o.size = $d.Size; $o.wasOffline = $d.IsOffline`;
 export { PARTITIONS_UNREAD };
-// Refuses system/boot, clustered, pool member and page-file disks. Sets $vols (volume GUID paths).
+// PowerShell: refuses when a virtual PC has the disk, or when that cannot be read. which: a disk number, or an open handle and the number.
+const virtualPcPs = (which) => `    $vm = ''; try { $vm = [FlashEraserPrep]::VirtualPc(${which}) }
+    catch { $m = $_.Exception.InnerException.Message; if (-not $m) { $m = $_.Exception.Message }; throw "refusing: whether a virtual PC uses this disk could not be read ($m). Restart the PC, then refresh." }
+    if ($vm) { throw "refusing: $vm" }`;
+// Refuses system/boot, clustered, pool member and page-file disks and disks a virtual PC has. Sets $vols (volume GUID paths).
 export const refusalPs = diskNumber => `${notSystemPs('$d')}
+${virtualPcPs(diskNumber)}
     if (-not ($d.IsClustered -is [bool] -and $d.IsHighlyAvailable -is [bool])) { throw 'refusing: Windows does not say whether this is a clustered disk. Restart the PC, then refresh.' }
     if ($d.IsClustered -or $d.IsHighlyAvailable) { throw 'refusing: clustered disk. Remove the disk from the cluster in Failover Cluster Manager, then refresh.' }
     # The partition types, read from the disk itself: Windows may list no partitions for a dynamic or pooled disk.
@@ -248,7 +293,7 @@ ${identityPs(diskNumber, serialB64)}
   if ('${action}' -ne 'online') {
 ${refusalPs(diskNumber)}
     $o.volumes = $vols; $o.steps += 'disk re-read and checks passed'
-    $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+    $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${diskNumber})
     if ($err) { $o.refused = $err; throw "lock failed: $err" }
     $o.steps += "locked $($vols.Count) volume(s)"
     if ('${action}' -eq 'check') { [FlashEraserPrep]::UnlockAll(); $o.steps += 'unlocked; nothing changed' }

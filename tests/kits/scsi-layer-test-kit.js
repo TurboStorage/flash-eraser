@@ -61,7 +61,7 @@ export function linuxBench(t, { options = {}, others = [], me = {}, fault = null
     ioctl: simIoctl(sim, { log, fault }),
     exec: async () => ({ stdout: JSON.stringify({ blockdevices: list() }) }),
     // A system that names no partition beyond what is mounted.
-    systemFacts: async () => ({ fstab: { state: 'read', value: '' }, cmdline: { state: 'read', value: '' }, efi: { state: 'bios' }, zfsPools: [], btrfs: [] }),
+    systemFacts: async () => ({ fstab: { state: 'read', value: '' }, cmdline: { state: 'read', value: '' }, efi: { state: 'bios' }, sector: async () => Buffer.alloc(512), zfsPools: [], btrfs: [] }),
     open(p, flags) {
       if (state.busy.has(p)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
       const fd = state.next++;

@@ -116,7 +116,7 @@ public static class FlashEraserSas { public static int Sends; public static obje
   public static bool Issued = true, IoctlOk = true; public static int Win32Error, ScsiStatus; public static string Reason = ""; public static byte[] Sense = new byte[0], Data = new byte[0];
   public static void Send(byte[] c, int d, int n, byte[] b, int s) { Sends++; } public static void Update() { } }
 public static class FlashEraserPrep { public static string HandleSerial = "${serial}"; public static long HandleSize = ${size};
-  public static string Serial(object h) { return HandleSerial; } public static long Length(object h) { return HandleSize; } public static void UnlockAll() { } }
+  public static string Serial(object h) { return HandleSerial; } public static long Length(object h) { return HandleSize; } public static void UnlockAll() { } public static string VmWhy = ""; public static string VirtualPc(object h, int d) { return VmWhy; } }
 '@
 $system = $false
 ${knobs}

@@ -11,6 +11,8 @@ Flash Eraser erases SSDs and hard drives with the drive's own erase commands, th
 | Windows 11, 64-bit | [flash-eraser-0.1.1-windows-x64.zip](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.1/flash-eraser-0.1.1-windows-x64.zip) |
 | Linux, 64-bit Intel or AMD | [flash-eraser-0.1.1-linux-x64.tar.gz](https://github.com/TurboStorage/flash-eraser/releases/download/v0.1.1/flash-eraser-0.1.1-linux-x64.tar.gz) |
 
+**The 0.1.1 files were replaced on December 26, 2026, under the same number.** If you downloaded 0.1.1 before that, download it again before you erase another drive: the first files could erase a disk that was in use. The [release page](https://github.com/TurboStorage/flash-eraser/releases/tag/v0.1.1) has the checksums that tell them apart.
+
 [All releases and checksums](https://github.com/TurboStorage/flash-eraser/releases) · [Website](https://eyesonflash.com/software/flash-eraser/)
 
 The downloads are not signed, so Windows may show a SmartScreen warning. Compare the file with `SHA256SUMS.txt` first.
@@ -48,7 +50,7 @@ The pictures show made-up drives.
 - **It does not prove that every flash cell was erased.** "Verified" means that the computer can no longer read the old data.
 - **It is not certified** for any standard, and no outside party has reviewed it.
 - **SATA and SAS erase have never run on a real drive.** Every route in that state says "Experimental: not yet proven on a real drive" in the app.
-- **It does not erase the disk the system runs from,** or a disk in use.
+- **It does not erase the disk the system runs from,** or a disk in use, also one that another program or a virtual PC has open. If it cannot tell, it refuses.
 - **It cannot send a drive's own erase commands to an NVMe drive in a USB enclosure.** Such a drive can only be overwritten.
 
 More: [erase routes and limits](docs/ERASE-ROUTES.md) · [what protects your other drives](docs/PROTECTION.md) · [every test on real drives](docs/HARDWARE-VALIDATION.md) · [what Windows allows](docs/WINDOWS.md)

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessSanitization, assessMethodEvidence, claimFromResult, routeOf } from '../../src/erase/assurance.js';
+import { assessSanitization, assessMethodEvidence, claimFromResult, overwriteAssurance, routeOf } from '../../src/erase/assurance.js';
+import { planErase } from '../../src/erase/erase-plan.js';
+import { STANDARDS, standardSummary } from '../../src/erase/overwrite-standards.js';
+import { summarize, overwriteScript } from '../../src/windows/win-overwrite.js';
+import { buildCertificate, certificateHtml } from '../../src/erase/certificate.js';
 
 test('method evidence requires method-specific observations and never certifies', () => {
   const base = { schemaVersion: 1, method: 'overwrite', scope: 'fixture', execution: 'completed' };
@@ -89,11 +93,54 @@ test('overwrite on ATA: hidden area not checked withholds the Clear class with t
 test('overwrite on ATA: hidden sectors withhold Clear and name the count', () => {
   const c = overwriteClaim({ checked: true, sectors: 8 });
   assert.equal(c.methodClass, null); assert.ok(c.missing.includes('every sector written (8 hidden sectors not reachable)'));
+  assert.equal(c.outcome, 'partly-checked'); assert.equal(c.tone, 'warn');
+  assert.equal(c.banner, 'Overwrite completed, but 8 hidden sectors were not reached and keep their old data');
+  assert.equal(overwriteClaim({ checked: true, sectors: 1 }).banner, 'Overwrite completed, but 1 hidden sector was not reached and keeps its old data');
+});
+
+test('overwrite: a drive whose hidden area cannot be read through its connection gets no class, in the plan, the claim and the result text', () => {
+  for (const [bus, cls] of [['USB', null], ['usb', null], ['RAID', null], ['SATA', null], [null, null], ['SAS', null], ['NVMe', 'Clear']]) {
+    const device = { id: 'd', path: '/dev/sdy', model: 'M', serial: 'S', size: 1e12, bus, system: false, volumes: [], topology: { holders: [] } };
+    const row = planErase({ platform: 'linux', device }).methods.find((m) => m.method === 'overwrite');
+    assert.equal(row.assurance, cls && 'clear', String(bus));
+    assert.equal(claimFromResult({ method: 'overwrite', result: { ...overwriteResult, bus }, planEvidence: row }).methodClass, cls, String(bus));
+    assert.equal(/^NIST SP 800-88 Clear/.test(overwriteAssurance({ ...overwriteResult, bus })), cls === 'Clear', String(bus));
+    if (!cls) { assert.equal(row.hiddenArea.checked, false); assert.ok(row.warnings.some((w) => /Hidden-area check not run/.test(w))); }
+  }
+});
+
+test('overwrite without a class: neither the names of the standards, the result line, the plan nor the report call it Clear', () => {
+  const says = (t) => String(t).replace(/the Clear class is withheld/g, '').match(/\bclear\b/i)?.input ?? null;
+  for (const s of STANDARDS) { assert.equal(says(s.name), null); assert.equal(says(s.note ?? ''), null); }
+  for (const [bus, hiddenArea] of [['USB'], ['RAID'], ['SAS'], ['SATA'], ['SATA', { checked: true, sectors: 8 }], [null]]) {
+    const device = { id: 'd', path: '/dev/sdy', model: 'M', serial: 'S', size: 1e12, bus, system: false, volumes: [], topology: { holders: [] } };
+    const row = planErase({ platform: 'linux', device, ...(hiddenArea ? { hiddenArea } : {}) }).methods.find((m) => m.method === 'overwrite');
+    assert.equal(row.assurance, null, String(bus));
+    for (const w of row.warnings) assert.equal(says(w), null, String(bus));
+    const std = STANDARDS[0], result = summarize({ ...overwriteResult, bus, standard: std.id, size: 1e12, writeSeconds: 9 });
+    assert.match(result.result, /^overwrite complete/); assert.equal(says(result.result), null); assert.equal(says(result.assurance), null);
+    const html = certificateHtml(buildCertificate({ device, method: { ...row, label: `${row.label}: ${std.name}`, standard: standardSummary(std) }, result }));
+    for (const field of ['Method', 'Overwrite standard', 'Method class', 'Executor message']) {
+      const value = new RegExp(`<t[hd][^>]*>${field}</t[hd]><td[^>]*>(.*?)</td>`, 's').exec(html)?.[1];
+      assert.ok(value, field); assert.equal(says(value), null, `${field} on ${bus}`);
+    }
+  }
+  const nvme = planErase({ platform: 'linux', device: { id: 'd', path: '/dev/nvme0n1', model: 'M', serial: 'S', size: 1e12, bus: 'NVMe', system: false, volumes: [], topology: { holders: [] } } }).methods.find((m) => m.method === 'overwrite');
+  assert.ok(nvme.warnings.some((w) => /^NIST SP 800-88 Clear, not Purge/.test(w)));
+});
+
+test('the Windows overwrite records how the drive is connected, so that an NVMe drive keeps its class', () => {
+  const script = overwriteScript(3, { diskSerial: 'S1', seed: 1n });
+  assert.ok(script.indexOf('$o.busType = [string]$d.BusType') > 0 && script.indexOf('$o.busType') < script.indexOf('$o.sent = $true'));
+  assert.match(summarize({ ...overwriteResult, bus: undefined, busType: 'NVMe' }).assurance, /^NIST SP 800-88 Clear/);
+  assert.match(summarize({ ...overwriteResult, bus: undefined }).assurance, /^No method class/);
 });
 
 test('overwrite on ATA: a checked drive with no hidden sectors keeps Clear; NVMe rows without hiddenArea are unchanged', () => {
   assert.equal(overwriteClaim({ checked: true, sectors: 0 }).methodClass, 'Clear');
-  assert.equal(overwriteClaim(null).methodClass, 'Clear');
+  const without = (bus) => claimFromResult({ method: 'overwrite', result: { ...overwriteResult, ...(bus ? { bus } : {}) }, planEvidence: { method: 'overwrite', assurance: 'clear' } }).methodClass;
+  assert.equal(without('NVMe'), 'Clear');
+  assert.equal(without('USB'), null); assert.equal(without(null), null, 'an unknown connection without a word about hidden sectors');
 });
 
 // ATA Security Erase: the class needs ERASE UNIT's own completion (no timeout, no possible host reset), a

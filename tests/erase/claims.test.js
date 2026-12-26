@@ -64,7 +64,7 @@ test('Purge only with the route evidence (D14)', () => {
 });
 
 test('overwrite: sampled, every block, capacity, failed, Clear only when every pass ran', () => {
-  const win = { sent: true, ok: true, passes: 3, passesDone: 3, mismatches: 0 };
+  const win = { busType: 'NVMe', sent: true, ok: true, passes: 3, passesDone: 3, mismatches: 0 };
   const s = claim('overwrite', { ...win, verified: 'first and last 67108864 bytes, 64 random 4 KiB blocks' });
   assert.equal(s.banner, 'Logical erase verified (sampled)'); assert.equal(s.methodClass, 'Clear'); assert.ok(s.missing.includes('full-read-back'));
   const f = claim('overwrite', { ...win, verified: 'full' });

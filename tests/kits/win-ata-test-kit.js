@@ -22,10 +22,15 @@ export const MODEL = 'Simulated SATA SSD';
 
 const SET_LAST = '[DllImport("kernel32.dll", SetLastError=true)] static extern void SetLastError(uint code);\n  ';
 const ASK = (msg) => `Console.Out.WriteLine("@@io " + ${msg}); Console.Out.Flush(); string[] p = Console.In.ReadLine().Split(' '); if (p[0] == "die") Environment.Exit(3);`;
-const open = (sig) => `static SafeFileHandle CreateFileW(${sig}) { ${ASK(`"open " + ${sig.split(',')[0].split(' ')[1]}`)} SetLastError(uint.Parse(p[1])); return new SafeFileHandle(p[0] == "ok" ? (IntPtr)1234 : (IntPtr)(-1), false); }`;
+// An open with no sharing is asked as "<name> alone".
+const open = (sig) => `static SafeFileHandle CreateFileW(${sig}) { ${ASK(`"open " + ${sig.split(',')[0].split(' ')[1]} + (${sig.split(',')[2].trim().split(' ')[1]} == 0 ? " alone" : "")`)} SetLastError(uint.Parse(p[1])); return new SafeFileHandle(p[0] == "ok" ? (IntPtr)1234 : (IntPtr)(-1), false); }`;
 
+// The access list of the disk is asked as an open of "access-list"; answered with this code, it holds a virtual PC's account.
+export const VIRTUAL_PC = 83;
 // [the import as the script has it, its stand-in, how often it must occur]
 const IMPORTS = [
+  ['[DllImport("advapi32.dll", SetLastError=true)]\n  static extern bool GetKernelObjectSecurity(SafeFileHandle h, uint what, byte[] sd, int len, out int need);',
+    `static bool GetKernelObjectSecurity(SafeFileHandle h, uint what, byte[] sd, int len, out int need) { ${ASK('"open access-list"')} need = 0; bool vm = p[1] == "${VIRTUAL_PC}"; SetLastError(uint.Parse(p[1])); if (p[0] != "ok" && !vm) return false; RawSecurityDescriptor d = new RawSecurityDescriptor(vm ? "D:P(A;;FA;;;S-1-5-83-1-1-2-3-4)(A;;FA;;;SY)" : "D:P(A;;FA;;;BA)(A;;FA;;;SY)"); need = d.BinaryLength; d.GetBinaryForm(sd, 0); return true; }`, 1],
   ['[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr sa, uint d, uint f, IntPtr t);',
     SET_LAST + open('string n, uint a, uint s, IntPtr sa, uint d, uint f, IntPtr t'), 1],
   ['[DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint c, IntPtr i, int il, IntPtr o, int ol, out int r, IntPtr ov);',
@@ -156,7 +161,7 @@ export function fakeDrive(sim, { fault, host = { offline: false }, held = {} } =
     log,
     answer(line) {
       const [op, a, b] = line.split(' ');
-      if (op === 'open') { const f = faulted({ open: a }); return f.code ? reply(false, f.code) : reply(true, 0); }
+      if (op === 'open') { const f = faulted({ open: line.slice(5) }); return f.code ? reply(false, f.code) : reply(true, 0); }
       if (op === 'ioctl') return Number(a) === 0x4d004 ? scsi(a, b) : ioctl(a, b);
       const call = { [op]: a, value: b };
       // IOCTL_STORAGE_QUERY_PROPERTY, IOCTL_DISK_GET_LENGTH_INFO and IOCTL_DISK_GET_DRIVE_LAYOUT_EX change nothing.

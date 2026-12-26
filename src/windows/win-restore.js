@@ -192,11 +192,12 @@ ${PINNED_ADD_TYPE_PS}
   elseif ($o.method -notlike 'win-format-*') { throw "refusing: unknown method '$($o.method)' in the record" }
   $o.wasOnline = -not $d.IsOffline
   if ($o.wasOnline) {
-    $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+    $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${diskNumber})
     if ($err) { throw "a program holds a volume on this disk ($err); close it and try again. Nothing was written." }
     [FlashEraserPrep]::DismountAll(); [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; $tookOffline = $true
     $o.steps += "locked $(@($vols).Count) volume(s), dismounted, disk offline until reboot"
   } else { $offline = $true; $o.steps += 'disk already offline' }
+  try { [FlashEraserPrep]::SoleUse(${diskNumber}) } catch { throw "$(Get-Msg $_); close it and try again. Nothing was written." }
   $logCheck = ($o.method -like 'sanitize-*')
 ${nothingChangedPs(diskNumber, jobId, { logCheck: '$logCheck', waitSeconds: settleSeconds, offsetsVar: '$offsets' })}
   if ($o.method -like 'tcg-*') {
@@ -206,6 +207,7 @@ ${nothingChangedPs(diskNumber, jobId, { logCheck: '$logCheck', waitSeconds: sett
   }
   if (-not $nc.ok) { throw "refusing: the drive does not show that nothing ran since the job ($($nc.reasons -join '; ')). Nothing was written." }
   # Written on one handle, checked after the disk is offline: serial number, size, system disk.
+  [FlashEraserPrep]::SoleUse(${diskNumber})
   [FlashEraserVerify]::Hold(${diskNumber}); $th = [FlashEraserVerify]::Held
 ${heldDiskPs(diskNumber, diskSerial)}
   $o.blocks = @()

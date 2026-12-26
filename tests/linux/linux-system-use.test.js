@@ -25,6 +25,7 @@ const enoent = () => Object.assign(new Error('no'), { code: 'ENOENT' });
 const denied = () => Object.assign(new Error('denied'), { code: 'EACCES' });
 function facts({ fstab = '', cmdline = 'root=/dev/x ro', uefi = false, boot = bootVariable(), zfs = null, btrfs = null, fail = [] } = {}) {
   return () => readSystemFacts({
+    sector: async () => Buffer.alloc(512),
     realpath: async (p) => (p === '/dev/disk/by-id/nvme-X-part1' ? '/dev/nvme1n1p1' : p),
     read: async (p) => {
       if (fail.includes(p.replace(/-8be4.*/, ''))) throw denied();

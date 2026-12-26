@@ -121,11 +121,11 @@ ${m.ses === 2 ? "  if (-not ($o.fna -band 4)) { throw 'refusing: drive does not 
   if ($o.experimental.Count) { $o.expectedNvme.basis = 'this StorNVMe build was not analysed; the Format translation is assumed, not read' }
   $o.steps += 'driver and Identify checks passed'
   Send-Live 'lock'
-  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${diskNumber})
   if ($err) { $o.refused = $err; throw "lock failed: $err" }
   $o.steps += "locked $($vols.Count) volume(s)"
   [FlashEraserPrep]::DismountAll(); $o.steps += 'dismounted'
-  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; $o.steps += 'disk offline until reboot'
+  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; [FlashEraserPrep]::SoleUse(${diskNumber}); $o.steps += 'disk offline until reboot'
   Send-Live 'mark'
   $size = [long]$d.Size
 ${dlfeatPs('$ns')}

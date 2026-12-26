@@ -263,8 +263,10 @@ while ($true) {
       if ($why -and -not (& $expected $why ${disk})) { throw $why }
       $lock = @(@($script:vols) + $lock | Where-Object { $_ } | Select-Object -Unique)
       [FlashEraserPrep]::UnlockAll()
-      $err = [FlashEraserPrep]::LockAll([string[]]$lock, 20)
-      if ($err) { throw "lock failed: $err" }
+      # The helper lets go of its own handle while it looks for other users.
+      [FlashEraserSas]::Close()
+      try { $err = [FlashEraserPrep]::LockAll([string[]]$lock, 20, [int[]](@(${disk}) + $others)) } catch { $err = "$_" }
+      if ($err) { try { [FlashEraserSas]::Open(${disk}) } catch { }; throw "lock failed: $err" }
       try {
         [FlashEraserPrep]::DismountAll()
         $numbers = @(${disk}) + $others
@@ -272,9 +274,11 @@ while ($true) {
           if (-not $wasOffline.ContainsKey($n)) { $wasOffline[$n] = [bool](Get-Disk -Number $n).IsOffline }
           [FlashEraserPrep]::SetOffline($n, $true)
         }
+        foreach ($n in $numbers) { [FlashEraserPrep]::SoleUse($n) }
+        [FlashEraserSas]::Open(${disk})
       } catch {
         foreach ($n in @($wasOffline.Keys)) { if (-not $wasOffline[$n]) { try { [FlashEraserPrep]::SetOffline($n, $false) } catch { } } }
-        [FlashEraserPrep]::UnlockAll(); throw
+        [FlashEraserPrep]::UnlockAll(); try { [FlashEraserSas]::Open(${disk}) } catch { }; throw
       }
       $r = @{ ok = $true; took = @($wasOffline.Keys | Where-Object { -not $wasOffline[$_] } | Sort-Object) }
     } elseif ($p[0] -eq 'online') {

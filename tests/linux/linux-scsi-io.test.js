@@ -346,7 +346,7 @@ test('the mark is released when the job folder or its records cannot be opened o
 });
 
 test('a disk the system uses without mounting it now is refused: fstab, an unreadable source, an imported pool', async (t) => {
-  const facts = (over) => async () => ({ fstab: { state: 'read', value: '' }, cmdline: { state: 'read', value: '' }, efi: { state: 'bios' }, zfsPools: [], btrfs: [], ...over });
+  const facts = (over) => async () => ({ fstab: { state: 'read', value: '' }, cmdline: { state: 'read', value: '' }, efi: { state: 'bios' }, sector: async () => Buffer.alloc(512), zfsPools: [], btrfs: [], ...over });
   const part = (over) => ({ me: { children: [{ name: 'sdb1', path: '/dev/sdb1', type: 'part', mountpoints: [null], ...over }] } });
   for (const [options, over, why] of [
     [part({ uuid: 'AB' }), { fstab: { state: 'read', value: 'UUID=AB /boot ext4 x 0 0' } }, /system or boot disk.*named in \/etc\/fstab for \/boot/],

@@ -175,7 +175,10 @@ export function planErase({ platform, osBuild = null, device, identifyController
   // Not read is the default: the reads are not built yet, so the class is withheld, never assumed.
   // A SATA drive behind a USB adapter is an ATA drive once its IDENTIFY came through.
   const family = busFamily(device.bus) === 'other' && ataErase ? 'ata' : busFamily(device.bus);
-  const ataHidden = family === 'ata' ? (hiddenArea ?? { checked: false, sectors: null, reason: 'native max and DCO max are not read' }) : null;
+  // Behind any other connection (a USB adapter that passes no ATA data, a RAID controller) nobody can read it either.
+  const ataHidden = family === 'ata' ? (hiddenArea ?? { checked: false, sectors: null, reason: 'native max and DCO max are not read' })
+    : family === 'other' ? { checked: false, sectors: null, reason: `not readable through this connection (${device.bus ?? 'unknown'})` }
+      : family === 'scsi' ? { checked: false, sectors: null, reason: 'not looked for on a SAS connection' } : null;
   if (!isNvmeBus(device.bus)) nvmeOnly.push(`Reported bus is "${device.bus ?? 'unknown'}", not NVMe. USB/Thunderbolt bridge pass-through is not supported yet.`);
   if (device.system === true || device.boot === true) common.push('This is the running system or boot disk. Erase it from a bootable environment instead.');
   else if (platform === 'win32' && (device.system !== false || device.boot !== false)) common.push('Windows does not say whether this is the system or boot disk, so it is refused. Restart the PC, then refresh.');
@@ -247,7 +250,7 @@ export function planErase({ platform, osBuild = null, device, identifyController
     if (outsideNs && ['format', 'winformat', 'overwrite'].includes(method.kind)) warnings.push(outsideNs);
     if (ataHidden && method.kind === 'overwrite' && !ataHidden.checked) warnings.push(hiddenAreaWarning(ataHidden));
     if (method.id === 'sanitize-overwrite') warnings.push('Overwrite sanitize is slow and adds wear; prefer crypto or block erase when available.');
-    if (method.kind === 'overwrite') warnings.push('NIST SP 800-88 Clear, not Purge: one pass over the logical blocks does not reach over-provisioned, retired or remapped flash. Where the drive offers a Purge route, that one is stronger. Takes as long as writing the whole drive once and adds one full drive write of wear.');
+    if (method.kind === 'overwrite') warnings.push((ataHidden && !(ataHidden.checked && ataHidden.sectors === 0) ? 'Not NIST SP 800-88 Purge' : 'NIST SP 800-88 Clear, not Purge') + ': one pass over the logical blocks does not reach over-provisioned, retired or remapped flash. Where the drive offers a Purge route, that one is stronger. Takes as long as writing the whole drive once and adds one full drive write of wear.');
 
     if (method.kind === 'tcg' && support.how) warnings.push(`Revert of the Admin SP: ${support.how}. It also resets every TCG setting (locking ranges, passwords) to factory state.`);
     if (method.id === 'tcg-psid-revert') warnings.push('Needs the PSID printed on the drive label (typed by the operator; never stored or logged).');

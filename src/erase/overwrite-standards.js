@@ -12,11 +12,12 @@ const R = { random: true };
 const B = (...bytes) => ({ bytes });
 const dod3 = [B(0x00), B(0xff), R];
 
+// A name says what is written, never a class: it appears in results and certificates of drives that got none.
 export const STANDARDS = Object.freeze([
-  { id: 'nist-800-88-clear', name: 'NIST SP 800-88 Clear (1 pass, random)', origin: 'USA, NIST SP 800-88 Rev. 1/Rev. 2', passes: [R],
-    note: 'The current US guideline. One pass is the full Clear method for flash and modern disks.' },
+  { id: 'nist-800-88-clear', name: 'NIST SP 800-88 (1 pass, random)', origin: 'USA, NIST SP 800-88 Rev. 1/Rev. 2', passes: [R],
+    note: 'The current US guideline. It asks for one pass on flash and modern disks.' },
   { id: 'zeros', name: 'Single pass of zeros', origin: 'common practice (also HMG IS5 Baseline)', passes: [B(0x00)],
-    note: 'Leaves the drive reading as zeros. Same Clear assurance as one random pass.' },
+    note: 'Leaves the drive reading as zeros. As good as one random pass.' },
   { id: 'hmg-is5-baseline', name: 'HMG IS5 Baseline (1 pass, zeros)', origin: 'UK, HMG Infosec Standard 5 (withdrawn; NCSC now points to vendor sanitisation and NIST-style guidance)', passes: [B(0x00)] },
   { id: 'hmg-is5-enhanced', name: 'HMG IS5 Enhanced (3 passes)', origin: 'UK, HMG Infosec Standard 5 (withdrawn)', passes: dod3,
     note: 'Zeros, ones, random; last pass verified.' },
@@ -49,5 +50,5 @@ export function standardSummary(s, { sizeBytes = null, mbPerSecond = null } = {}
   const passes = s.passes.length;
   const hours = sizeBytes && mbPerSecond ? (sizeBytes * passes) / (mbPerSecond * 1e6) / 3600 : null;
   return { id: s.id, name: s.name, origin: s.origin, passes, sequence: s.passes.map(describePass), note: s.note ?? null,
-    wearDriveWrites: passes, estimatedHours: hours == null ? null : Math.round(hours * 10) / 10, assurance: 'clear' };
+    wearDriveWrites: passes, estimatedHours: hours == null ? null : Math.round(hours * 10) / 10 };
 }

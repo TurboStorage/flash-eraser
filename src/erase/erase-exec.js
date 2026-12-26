@@ -50,6 +50,7 @@ import { decodeIdentifyController, decodeIdentifyNamespace, decodeSmartLog, deco
 import { resolveLinuxController, checkIdentity } from '../drives/nvme-query.js';
 import { planErase, linuxController } from './erase-plan.js';
 import { linuxInUse, linuxExclusiveOpen } from './target-prep.js';
+import { openAlone, otherUsers } from '../linux/linux-other-users.js';
 import { queryTcg } from '../tcg/tcg.js';
 import { KEEP_POWERED, progressWatch, sanitizeEstimate, withKeepPowered, withStall } from './erase-notes.js';
 import { chooseMark } from '../linux/linux-at-work.js';
@@ -334,13 +335,14 @@ export async function openedAgain(open, ms = 500) {
   }
 }
 
-export async function holdExclusive(paths, { openFile = openFileDefault } = {}) {
+// A caller with its own opener for a real disk passes others: otherUsers.
+export async function holdExclusive(paths, { openFile = openFileDefault, others = openFile === openFileDefault ? otherUsers : () => [] } = {}) {
   const handles = [];
   for (const p of paths) {
-    try { handles.push(await openedAgain(() => openFile(p, fsc.O_RDONLY | fsc.O_EXCL))); }
+    try { handles.push(await openedAgain(() => openAlone(p, () => openFile(p, fsc.O_RDONLY | fsc.O_EXCL), others))); }
     catch (e) {
       for (const h of handles) await h.close?.().catch(() => {});
-      return { ok: false, path: p, reason: e.code === 'EBUSY' ? 'busy (mounted, held by dm/md/ZFS, or opened exclusively elsewhere)' : `${e.code || 'error'}: ${String(e.message).split('\n')[0]}` };
+      return { ok: false, path: p, reason: e.by ? `open in ${e.by}` : e.code === 'EBUSY' ? 'busy (mounted, held by dm/md/ZFS, or opened exclusively elsewhere)' : `${e.code || 'error'}: ${String(e.message).split('\n')[0]}` };
     }
   }
   return { ok: true, paths: [...paths], release: async () => { for (const h of handles) await h.close?.().catch(() => {}); } };

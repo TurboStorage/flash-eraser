@@ -64,6 +64,8 @@
     "src/erase/overwrite-stream.js",
     "src/erase/safety.js",
     "src/erase/target-prep.js",
+    "src/linux/linux-bios-start.js",
+    "src/linux/linux-other-users.js",
     "src/linux/linux-at-work.js",
     "src/linux/linux-ata-awake.js",
     "src/linux/linux-ata-io.js",

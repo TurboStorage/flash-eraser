@@ -53,7 +53,13 @@ public static class FePinned { public static string RefuseAs = null; public stat
   public static void CheckOwnerAndPath(string path, string testOwnerSid) { } }
 public static class FlashEraserPrep {
   public static string LockError = null; public static bool Offline; public static List<string> Calls = new List<string>();
-  public static string LockAll(string[] vols, int tries) { Calls.Add("lock"); return LockError; }
+  public static string LockAll(string[] vols, int tries, params int[] disks) { Calls.Add("lock"); return LockError; }
+  // VmWhy: what the look for a virtual PC answers, from its VmFrom-th look on (the first is 1). VmFails: it cannot be read.
+  public static string VmWhy = ""; public static int VmFrom, VmLooks; public static bool VmFails;
+  public static string VirtualPc(int disk) { VmLooks++; if (VmFails) throw new Exception("fixture access list failure"); return VmLooks >= VmFrom ? VmWhy : ""; }
+  public static string VirtualPc(FakeHandle h, int disk) { return VirtualPc(disk); }
+  // InUse: another program has the disk open when it is looked at again, offline.
+  public static string InUse = null; public static void SoleUse(int disk) { Calls.Add("sole"); if (InUse != null) throw new Exception(InUse); }
   public static void DismountAll() { Calls.Add("dismount"); } public static void UnlockAll() { Calls.Add("unlock"); }
   public static void SetOffline(int disk, bool value) { Calls.Add(value ? "offline" : "online"); Offline = value; }
   // The disk as a held handle reports it. Bad ("serial" | "size" | "unreadable" | "system" | "sysnull") applies once

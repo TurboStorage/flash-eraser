@@ -9,7 +9,7 @@ import { windowsPowershellPath } from '../../src/drives/devices.js';
 const ask = ({ partition = '', pageFile = '', physical = '', checks = refusalPs(9999) }) => {
   const script = `$ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
-public static class FlashEraserPrep { public sealed class H : System.IDisposable { public void Dispose() { } } public static H Hold(int d) { return new H(); } public static H HoldRead(int d) { return new H(); } public static string LayoutRefusal(H h) { return ""; } }
+public static class FlashEraserPrep { public sealed class H : System.IDisposable { public void Dispose() { } } public static H Hold(int d) { return new H(); } public static H HoldRead(int d) { return new H(); } public static string LayoutRefusal(H h) { return ""; } public static string VirtualPc(int d) { return ""; } }
 '@
 function Get-PhysicalDisk { ${physical} }
 function Get-Partition { [CmdletBinding()] param($DiskNumber) ${partition} }

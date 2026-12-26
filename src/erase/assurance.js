@@ -1,6 +1,7 @@
 // Pure evidence assessment only: this module cannot perform device operations.
 import { duration } from './erase-notes.js';
 import { gapText, readBackGap, unreadNote } from './read-back.js';
+import { busFamily } from '../ata/ata.js';
 
 const outcomes = new Set(['completed', 'failed', 'incomplete', 'interrupted']);
 const checks = new Set(['passed', 'failed', 'not_performed']);
@@ -82,6 +83,7 @@ const BANNER = {
   noCompare: 'Command completed; partly checked: there were no test blocks to compare with',
   sampled: 'Logical erase verified (sampled)',
   full: 'Logical erase verified (every block read back)',
+  hidden: (n) => `Overwrite completed, but ${n} hidden sector${n === 1 ? ' was' : 's were'} not reached and keep${n === 1 ? 's its' : ' their'} old data`,
 };
 const TONE = { 'not-run': 'warn', 'not-started': 'warn', 'not-started-changed': 'fail', unknown: 'fail', failed: 'fail', 'completed-unverified': 'warn', 'partly-checked': 'warn', 'not-checked': 'warn', 'logical-verified': 'ok' };
 
@@ -144,13 +146,19 @@ export function readBackOf(route, r) {
   return null;
 }
 
+// Whether an overwrite reaches every sector of a drive on this bus without a look for hidden ones. Not on SAS: a SATA drive
+// behind a SAS controller is reported as SAS, and a SAS drive can be set to a smaller capacity with MODE SELECT (SBC-4).
+export const overwriteReachesAll = (bus) => busFamily(bus) === 'nvme';
+export const overwriteLevel = (bus) => (overwriteReachesAll(bus) ? 'NIST SP 800-88 Clear; not Purge' : 'No method class: whether the drive hides sectors from the system is not checked here');
 // The overwrite executors' own assurance string (win-overwrite.js and linux-overwrite.js summarize).
-// It names Clear only on the terms classFor uses below plus a passing read-back of the last pass;
+// It names Clear only on the terms classFor uses below plus a passing read-back of the last pass. The executors do not look
+// for hidden sectors, so on a drive that can have them (anything but NVMe) and on an unknown bus it names no class;
 // a run that did not start, stopped, or failed its read-back gets a neutral string.
 export function overwriteAssurance(r) {
   const rb = readBackOf('overwrite', r);
   return r?.sent === true && r.ok === true && posInt(r.passes) && r.passesDone === r.passes && rb?.passed === true
-    ? 'NIST SP 800-88 Clear (every pass written, last pass read back); not Purge'
+    ? overwriteReachesAll(r.bus ?? r.busType) ? 'NIST SP 800-88 Clear (every pass written, last pass read back); not Purge'
+      : 'No method class: every pass was written and the last one read back, but whether the drive hides sectors from the system was not checked'
     : 'No method class: not every overwrite pass was written and read back';
 }
 
@@ -193,6 +201,7 @@ function classFor(route, r, planEvidence) {
     if (!(posInt(r.passes) && r.passesDone === r.passes)) return { cls: null, need: `every overwrite pass written (passes written: ${r.passesDone ?? 'not recorded'} of ${r.passes ?? 'not recorded'})` };
     // An ATA row carries hiddenArea from the planner; hidden sectors or an unrun check withhold Clear.
     const h = planEvidence?.hiddenArea;
+    if (!h && !overwriteReachesAll(r.bus ?? r.busType)) return { cls: null, need: 'hidden area not checked' };
     if (h) {
       if (h.checked !== true) return { cls: null, need: 'hidden area not checked' };
       if (h.sectors > 0) return { cls: null, need: `every sector written (${h.sectors} hidden sectors not reachable)` };
@@ -288,6 +297,9 @@ export function claimFromResult({ method, result, planEvidence = null } = {}) {
   const classEvidence = route === 'ata-security' ? [] : [c.evidence];
   // A finished status and zeros on reading say what the host sees, not what happened in the flash.
   const missing = [...(c.need ? [c.need] : []), 'state of the flash itself', ...(rb.coverage === 'sampled' ? ['full-read-back'] : [])];
+  // An overwrite ends at the last sector the system can reach, and so does its read-back. Hidden sectors behind it still hold their data.
+  const area = route === 'overwrite' ? planEvidence?.hiddenArea : null;
+  if (area?.checked === true && area.sectors > 0) return out('partly-checked', BANNER.hidden(area.sectors), { readBack: rb, evidence, missing, why: c.need });
   const banner = rb.coverage === 'full' ? BANNER.full : BANNER.sampled;
   if (!c.cls) return out('logical-verified', banner, { readBack: rb, evidence, missing, why: c.need });
   return out('logical-verified', banner, { readBack: rb, methodClass: c.cls, evidence: [...evidence, ...classEvidence], missing,

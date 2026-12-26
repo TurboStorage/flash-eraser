@@ -1,6 +1,7 @@
 // Which listed disks the running Linux system uses beyond what is mounted now, and which cannot be cleared of it.
 // Read only: /etc/fstab, /proc/cmdline, the EFI variables of the boot entry, the imported ZFS pools and the mounted
-// btrfs file systems. All references are resolved against lsblk's own data.
+// btrfs file systems. All references are resolved against lsblk's own data. On a computer started through BIOS also the
+// first sector of each disk (linux-bios-start.js).
 //
 // Per disk: system (the disk holds a partition the system boots or runs from) and doubts (a pool or array member, or a
 // source that could not be read, so use by the system cannot be ruled out). Both refuse a change to the disk.
@@ -9,6 +10,7 @@
 
 import { readFile, readdir, realpath as realpathDefault } from 'node:fs/promises';
 import { systemNotice, BOOT_ENTRIES_UNREAD } from '../drives/system-partitions.js';
+import { biosStartDoubts, readSector } from './linux-bios-start.js';
 
 export const LSBLK_COLUMNS = 'PATH,KNAME,TYPE,MODEL,SERIAL,WWN,REV,MAJ:MIN,SIZE,TRAN,ROTA,LOG-SEC,PHY-SEC,RO,FSTYPE,MOUNTPOINTS,UUID,LABEL,PARTUUID,PARTLABEL,PARTTYPE,PARTFLAGS,PTTYPE';
 // Where the system's own file systems are mounted: the /etc/fstab entries that mark a disk, and the mounts that refuse
@@ -87,7 +89,7 @@ async function source(read) {
   catch (e) { return { state: absent(e) ? 'absent' : 'unreadable' }; }
 }
 
-export async function readSystemFacts({ read = readFile, list = readdir, realpath = realpathDefault } = {}) {
+export async function readSystemFacts({ read = readFile, list = readdir, realpath = realpathDefault, sector = readSector } = {}) {
   const fstab = await source(() => read('/etc/fstab', 'utf8'));
   let cmdline = await source(() => read('/proc/cmdline', 'utf8'));
   if (cmdline.state === 'absent') cmdline = { state: 'unreadable' }; // every Linux system has it
@@ -104,7 +106,7 @@ export async function readSystemFacts({ read = readFile, list = readdir, realpat
   // Null: the list could not be read. Empty: the module is not loaded, so nothing is imported or mounted.
   const names = async (dir) => { const r = await source(() => list(dir)); return r.state === 'read' ? r.value : r.state === 'absent' ? [] : null; };
   const boot = efi.state === 'bios' ? { entries: [], unread: false } : await orderedEntries(read);
-  return { fstab, cmdline, efi, bootEntries: boot.entries, bootEntriesUnread: boot.unread || efi.state === 'unreadable', zfsPools: await names('/proc/spl/kstat/zfs'), btrfs: await names('/sys/fs/btrfs'), realpath };
+  return { fstab, cmdline, efi, sector, bootEntries: boot.entries, bootEntriesUnread: boot.unread || efi.state === 'unreadable', zfsPools: await names('/proc/spl/kstat/zfs'), btrfs: await names('/sys/fs/btrfs'), realpath };
 }
 
 const lower = (s) => String(s ?? '').toLowerCase();
@@ -197,8 +199,11 @@ export async function systemUse(lsblk, facts) {
   ].filter(Boolean);
   const lvmActive = nodes.some((n) => n.type === 'lvm');
 
+  const biosStart = facts.efi.state !== 'read' ? await biosStartDoubts(disks, { read: facts.sector }) : new Map();
+
   for (const t of trees) {
     const mine = out.get(t.disk.path);
+    if (biosStart.has(t.disk.path)) mine.doubts.push(biosStart.get(t.disk.path));
     // A disk with no partition and no signature cannot hold a boot or system partition.
     if (t.nodes.length === 1 && !t.disk.fstype) continue;
     const fromSource = (why) => { mine.doubts.push(why); mine.sources.push(why); };

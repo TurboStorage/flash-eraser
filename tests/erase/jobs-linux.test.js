@@ -50,7 +50,7 @@ test('runLinuxOverwrite: preview, then the run on the drive that was shown; prog
   const fh = { stat: async () => ({ rdev: 0x10301n }), write: async (b, o, n, pos) => { b.copy(mem, pos, o, o + n); return { bytesWritten: n }; }, read: async (b, o, n, pos) => { mem.copy(b, o, pos, pos + n); return { bytesRead: n }; }, sync: async () => {}, close: async () => {} };
   const deps = { discover: async () => [device], open: async () => fh, exec: async () => ({}), isRoot: () => true, seed: 3n, writeFile: async (p, t) => { writes.push([p, JSON.parse(t)]); } };
   const r = await runLinuxOverwrite('SER9', { expected: shown(device).expected, standard: 'nist-800-88-clear', verify: 'full', progressPath: '/tmp/p.json', deps });
-  assert.equal(r.ok, true, r.error); assert.match(r.result, /overwrite complete \(nist-800-88-clear\): 1 pass\(es\) over 0\.0 GB/);
+  assert.equal(r.ok, true, r.error); assert.match(r.result, /overwrite complete \(NIST SP 800-88 \(1 pass, random\)\): 1 pass\(es\) over 0\.0 GB/);
   assert.ok(writes.length >= 1 && writes[0][0] === '/tmp/p.json' && writes[0][1].phase === 'write');
   const refused = await runLinuxOverwrite('SER9', { expected: shown(device).expected, deps: { ...deps, discover: async () => [{ ...device, system: true }] } });
   assert.equal(refused.ok, false); assert.match(refused.result, /not started: system or boot disk/);
@@ -58,7 +58,7 @@ test('runLinuxOverwrite: preview, then the run on the drive that was shown; prog
   const before = writes.length; for (const expected of [undefined, { ...shown(device).expected, serial: 'SER8' }, { ...shown(device).expected, size: 5 }]) await assert.rejects(runLinuxOverwrite('SER9', { expected, progressPath: '/tmp/p.json', deps: { ...deps, open: async () => { throw new Error('opened'); } } }), /drive/); assert.equal(writes.length, before, 'another drive under the serial: refused before the exclusive open');
   assert.match(missing.result, /not started: serial NOPE: found 0 drives/);
   // Clear in the result's assurance string only for a run whose every pass was written and read back.
-  assert.match(r.assurance, /Clear.*not Purge/);
+  assert.match(r.assurance, /No method class: every pass was written/);
   for (const x of [refused, missing]) { assert.doesNotMatch(x.assurance, /\bClear\b/); assert.match(x.assurance, /No method class/); }
 });
 

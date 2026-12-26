@@ -272,7 +272,7 @@ test('helper fixture: restore only after verify-unchanged passed; then online on
   assert.equal(early.ok, false); assert.match(early.error, /restore refused/);
   assert.equal(vu.unchanged, true); assert.equal(restored.markersRestored, true); assert.equal(ended.nowOffline, false);
   assert.equal(counters.writes, 6, '3 markers, then 3 originals');
-  assert.deepEqual(counters.prep.slice(0, 6), ['sec-open', 'sec-close', 'lock', 'dismount', 'offline', 'sec-open'], 'no Security handle open across lock, dismount, offline and the marker writes');
+  assert.deepEqual(counters.prep.slice(0, 7), ['sec-open', 'sec-close', 'lock', 'dismount', 'offline', 'sole', 'sec-open'], 'no Security handle open across lock, dismount, offline and the marker writes');
 });
 test('helper fixture: order (verify-unchanged, then the EndSession send and its recv, then restore) keeps the restore allowed', { skip }, () => {
   const fa = frame(endSessionPayload(), { comId: 0x07fe, tsn: 0x2000, hsn: 105 }).toString('base64');

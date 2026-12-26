@@ -122,7 +122,7 @@ ${refusalPs(disk)}
   # that the cmdlets below can work, and check the disk on an open handle right before it is cleared.
 ${identityPs(disk, b64(serial), { expected })}
 ${refusalPs(disk)}
-  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${disk})
   if ($err) { throw "lock failed: $err" }
   try { [FlashEraserPrep]::DismountAll() } finally { [FlashEraserPrep]::UnlockAll() }
   $o.steps += "locked and dismounted $($vols.Count) volume(s)"
@@ -130,6 +130,7 @@ ${bindDiskPs(disk, serial)}
   function Assert-Held {
 ${heldDiskPs(disk, serial)}
   }
+  [FlashEraserPrep]::SoleUse(${disk})
   $th = [FlashEraserPrep]::Hold(${disk})
   try {
   Assert-Held

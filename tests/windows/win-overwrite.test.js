@@ -47,9 +47,9 @@ test('runOverwrite is a dry run unless told otherwise; summary wording', async (
   const r = await runOverwrite(1, IDS, { execute: async () => { called = true; return { stdout: '{}' }; } });
   assert.equal(r.dryRun, true); assert.equal(called, false);
   const sj = tempJobs();
-  const live = await runOverwrite(1, IDS, { dryRun: false, seed: 5n, scriptOpts: testScriptOpts(sj.dir), execute: async (exe, args) => { assert.match(exe, /powershell\.exe$/i); assert.deepEqual(args.slice(0, -1), [...PS_LOADER_ARGS]); assert.ok(argvLength([exe, ...args]) < COMMAND_LINE_LIMIT, 'launched by file, so the command line stays short'); assert.match(readFileSync(loaderFile(args.at(-1)), 'utf8'), /Parse\('5'\)/); return { stdout: JSON.stringify({ sent: true, ok: true, size: 2e12, writeSeconds: 900, verified: 'x', passes: 1, passesDone: 1, mismatches: 0 }) }; } });
+  const live = await runOverwrite(1, IDS, { dryRun: false, seed: 5n, scriptOpts: testScriptOpts(sj.dir), execute: async (exe, args) => { assert.match(exe, /powershell\.exe$/i); assert.deepEqual(args.slice(0, -1), [...PS_LOADER_ARGS]); assert.ok(argvLength([exe, ...args]) < COMMAND_LINE_LIMIT, 'launched by file, so the command line stays short'); assert.match(readFileSync(loaderFile(args.at(-1)), 'utf8'), /Parse\('5'\)/); return { stdout: JSON.stringify({ busType: 'NVMe', sent: true, ok: true, size: 2e12, writeSeconds: 900, verified: 'x', passes: 1, passesDone: 1, mismatches: 0 }) }; } });
   sj.done();
-  assert.match(live.result, /overwrite complete \(NIST SP 800-88 Clear \(1 pass, random\)\): 1 pass\(es\) over 2000\.0 GB in 900 s, last pass verified/); assert.match(live.assurance, /Clear.*not Purge/);
+  assert.match(live.result, /overwrite complete \(NIST SP 800-88 \(1 pass, random\)\): 1 pass\(es\) over 2000\.0 GB in 900 s, last pass verified/); assert.match(live.assurance, /Clear.*not Purge/);
   // The assurance string names Clear only when every pass ran and the read-back passed.
   const failed = summarize({ sent: true, ok: false, mismatches: 3, passes: 1, passesDone: 1, verified: 'x' });
   assert.match(failed.result, /FAILED verify: 3/);
@@ -96,7 +96,7 @@ test('overwrite standards: pass sequences, per-pass seeds, last pass verified, e
   assert.deepEqual(getStandard('gutmann').passes.slice(4, 9).map(describePass), ['0x55', '0xAA', '0x92 0x49 0x24', '0x49 0x24 0x92', '0x24 0x92 0x49']);
   assert.deepEqual(getStandard('bsi-vsitr').passes.map(describePass), ['0x00', '0xFF', '0x00', '0xFF', '0x00', '0xFF', '0xAA']);
   assert.equal(getStandard(null).id, 'nist-800-88-clear'); assert.equal(getStandard('nope'), null);
-  for (const s of STANDARDS) assert.equal(standardSummary(s).assurance, 'clear');
+  for (const s of STANDARDS) assert.ok(!('assurance' in standardSummary(s)), 'the class depends on the drive, not on the standard');
   assert.equal(standardSummary(getStandard('gutmann'), { sizeBytes: 2e12, mbPerSecond: 2000 }).estimatedHours, 9.7);
   assert.equal(passSeed(7n, 1), 7n); assert.notEqual(passSeed(7n, 3), passSeed(7n, 2));
   const s = overwriteScript(1, { diskSerial: 'S1', seed: 7n, standard: 'dod-5220-22-m' });

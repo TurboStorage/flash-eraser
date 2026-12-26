@@ -7,7 +7,7 @@ import { Secret } from '../../src/ata/ata-secret.js';
 import { parseLive } from '../../src/windows/win-live.js';
 import { bench, SERIAL, SECTORS, setForeignPassword } from '../kits/ata-erase-test-kit.js';
 import { findPassword } from '../kits/ata-erase-search-kit.js';
-import { rig, skip, goodMachine, DISK, MODEL } from '../kits/win-ata-test-kit.js';
+import { rig, skip, goodMachine, DISK, MODEL, VIRTUAL_PC } from '../kits/win-ata-test-kit.js';
 
 const PATH = `\\\\.\\PhysicalDrive${DISK}`;
 const METHOD = 'ata-security-erase';
@@ -285,6 +285,26 @@ test('a disk that is offline already is taken over without locking volumes', { s
   try {
     assert.equal((await t.run()).ok, true);
     assert.equal(prep(t.r).includes(0x90018), false);
+  } finally { t.r.done(); }
+});
+
+// SECURITY SET PASSWORD, UNLOCK, ERASE PREPARE, ERASE UNIT, DISABLE PASSWORD, and every SANITIZE but the status read.
+const CHANGES = (r) => [0xf1, 0xf2, 0xf3, 0xf4, 0xf6].includes(r.command) || (r.command === 0xb4 && r.feature !== 0);
+for (const [name, offline, fault, why] of [
+  ['a disk another program has open, offline already', true, (e) => (e.open?.endsWith(' alone') ? { code: 32 } : null), /another program has the disk open/],
+  ['a disk another program has open', false, (e) => (e.open?.endsWith(' alone') ? { code: 32 } : null), /another program has the disk open/],
+  ['a disk whose other users cannot be looked for', true, (e) => (e.open?.endsWith(' alone') ? { code: 5 } : null), /could not be checked/],
+  ['a disk a virtual PC has', true, (e) => (e.open === 'access-list' ? { code: VIRTUAL_PC } : null), /virtual PC/],
+  ['a disk whose access list cannot be read', true, (e) => (e.open === 'access-list' ? { code: 5 } : null), /virtual PC uses this disk could not be read/],
+]) test(`${name}: nothing is written or sent`, { skip }, async () => {
+  const machine = VOLUME();
+  machine.disks[0].IsOffline = offline;
+  const t = setup({ machine, fault });
+  try {
+    const result = await t.run();
+    assert.equal(result.ok, false); assert.equal(result.sent, false);
+    assert.match(result.error, why);
+    assert.deepEqual(t.r.drive.log.filter((e) => e.write !== undefined || (e.regs && CHANGES(e.regs))), []);
   } finally { t.r.done(); }
 });
 

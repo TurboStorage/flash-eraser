@@ -166,10 +166,10 @@ ${namespaceScopePs('TCG Revert')}
   if ($null -eq $o.lockingBefore.raw) { throw 'refusing: Level 0 Discovery has no Locking feature' }
   # C2 where the Revert is sent: Locking enabled in this read, else a Revert removes no user data (Opal 2.30 5.1.2.2).
   if ($o.lockingBefore.lockingEnabled -ne $true) { throw "refusing: Locking is not enabled (Locking feature byte $($o.lockingBefore.raw)); a Revert removes no user data on this drive" }
-  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${diskNumber})
   if ($err) { throw "lock failed: $err" }
   [FlashEraserPrep]::DismountAll()
-  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true
+  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; [FlashEraserPrep]::SoleUse(${diskNumber})
   $size = [long]$d.Size
 ${markPs(diskNumber, nonce, backupPath, { method, manifestPath, guard: holdVerifyPs(diskNumber, '  Assert-Confirmed') })}
   [FlashEraserSec]::Open(${diskNumber})

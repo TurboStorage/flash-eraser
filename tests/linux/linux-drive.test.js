@@ -79,7 +79,7 @@ const prepBed = ({ list = [['/dev/sdb', 'Fast Disk', 'SN123'], ['/dev/sda', 'Sys
     if (!exclusive) { calls.push(['pin', p]); return { stat, close: async () => { calls.push(['unpin', p]); } }; }
     calls.push(['open', p]); return { stat, close: async () => { calls.push(['close', p]); } };
   };
-  const readFacts = async () => ({ fstab: { state: 'read', value: fstab }, cmdline: { state: cmdline, value: '' }, efi: { state: 'bios' }, zfsPools: [], btrfs: [] });
+  const readFacts = async () => ({ fstab: { state: 'read', value: fstab }, cmdline: { state: cmdline, value: '' }, efi: { state: 'bios' }, sector: async () => Buffer.alloc(512), zfsPools: [], btrfs: [] });
   return { calls, deps: { exec, sh: exec, stat: () => undefined, readdir, openFile, readFacts }, wrote: () => calls.filter((c) => ['wipefs', 'sfdisk', 'mkfs.ext4'].includes(c[0])).length };
 };
 

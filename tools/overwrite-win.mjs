@@ -15,7 +15,7 @@ import { selfTestCheck, driveLabel } from '../src/erase/erase-plan.js';
 import { cliTemp } from '../src/server/app-data.js';
 import { withKeepPowered } from '../src/erase/erase-notes.js';
 import { windowsIdentityAmbiguous } from '../src/drives/identifiers.js';
-import { overwriteAssurance } from '../src/erase/assurance.js';
+import { overwriteAssurance, overwriteLevel } from '../src/erase/assurance.js';
 import { TOOL } from '../src/server/version.js';
 
 export function parseArgs(argv) {
@@ -75,7 +75,7 @@ export async function main(argv, { platform = process.platform, out = console.lo
   if (selfTest.blocker) blockers.push(selfTest.blocker); if (selfTest.warning) warnings.push(selfTest.warning);
   const confirmWith = diskSerial ? CONFIRM_WORD : null;
   const preview = { action: a.execute ? 'erase' : 'preview', disk: a.disk, model: device.model, diskSerial, bus: device.bus, sizeBytes: device.sizeBytes ?? device.size,
-    method: 'overwrite (one pass, per-run pattern, verified)', assurance: 'NIST SP 800-88 Clear; not Purge', blockers, warnings, confirmWith,
+    method: 'overwrite (one pass, per-run pattern, verified)', assurance: overwriteLevel(device.bus), blockers, warnings, confirmWith,
     ...((getStandard(a.standard)?.passes.length > 1 || a.verify === 'capacity') ? { experimental: driveLabel(device.bus) } : {}) };
   let r;
   const opts = { verify: a.verify, samples: a.samples, progressPath: a.progress, standard: a.standard };

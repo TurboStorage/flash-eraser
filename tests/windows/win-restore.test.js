@@ -133,7 +133,7 @@ const skip = process.platform !== 'win32';
 test('restore fixture: online disk is locked and taken offline before the evidence; evidence ok -> 3 writes, read back, online, file deleted', { skip }, () => {
   const { result, counters, fileLeft, record: rec } = runRestoreFixture();
   assert.equal(result.ok, true, result.error); assert.equal(result.written, 3); assert.equal(result.markersRestored, true); assert.equal(result.nowOffline, false);
-  assert.deepEqual(counters.prep, ['lock', 'dismount', 'offline', 'unlock', 'online']);
+  assert.deepEqual(counters.prep, ['lock', 'dismount', 'offline', 'sole', 'sole', 'unlock', 'online']);
   assert.deepEqual(counters.writeLog, OFFS); assert.equal(fileLeft, false); assert.equal(rec.jobId, JOB); assert.ok(!JSON.stringify(rec).includes(block(0x10)), 'the record keeps readings, not data');
 });
 test('restore fixture: a refused lock -> nothing written, the disk stays as it was', { skip }, () => {
@@ -141,10 +141,17 @@ test('restore fixture: a refused lock -> nothing written, the disk stays as it w
   assert.equal(result.ok, false); assert.match(result.error, /a program holds a volume .*Nothing was written/); assert.equal(counters.writes, 0);
   assert.ok(!counters.prep.includes('offline')); assert.equal(result.nowOffline, false); assert.equal(fileLeft, true);
 });
+test('restore fixture: another program has the disk open -> nothing written, the saved blocks stay, also on a disk offline at the start', { skip }, () => {
+  for (const online of [true, false]) {
+    const { result, counters, fileLeft } = runRestoreFixture({ online, setup: "[FlashEraserPrep]::InUse = 'another program has the disk open'" });
+    assert.equal(result.ok, false); assert.match(result.error, /another program has the disk open.*Nothing was written/); assert.equal(counters.writes, 0);
+    assert.equal(fileLeft, true); assert.equal(result.nowOffline, !online);
+  }
+});
 test('restore fixture: a marker no longer intact -> refused, 0 writes, back to the starting state (online)', { skip }, () => {
   const { result, counters, fileLeft } = runRestoreFixture({ seed: OFFS.slice(0, 2) });
   assert.equal(result.ok, false); assert.match(result.error, /does not show that nothing ran .*marker at 15728640/); assert.equal(counters.writes, 0);
-  assert.deepEqual(counters.prep, ['lock', 'dismount', 'offline', 'unlock', 'online']); assert.equal(fileLeft, true);
+  assert.deepEqual(counters.prep, ['lock', 'dismount', 'offline', 'sole', 'unlock', 'online']); assert.equal(fileLeft, true);
 });
 test('restore fixture: Sanitize log changed since the armed reading -> refused, 0 writes; disk offline at start stays offline', { skip }, () => {
   const { result, counters } = runRestoreFixture({ logs: '257,2', online: false });

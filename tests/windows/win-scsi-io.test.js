@@ -132,7 +132,7 @@ test('Windows: the refusal checks run for any disk number', { skip: process.plat
   const script = path.join(recordFolder(t), 'refusal.ps1');
   writeFileSync(script, `$ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
-public static class FlashEraserPrep { public sealed class H : System.IDisposable { public void Dispose() { } } public static H Hold(int d) { return new H(); } public static H HoldRead(int d) { return new H(); } public static string LayoutRefusal(H h) { return ""; } }
+public static class FlashEraserPrep { public sealed class H : System.IDisposable { public void Dispose() { } } public static H Hold(int d) { return new H(); } public static H HoldRead(int d) { return new H(); } public static string LayoutRefusal(H h) { return ""; } public static string VirtualPc(int d) { return ""; } }
 '@
 function Get-Disk($Number) { [pscustomobject]@{ IsSystem = ($Number -eq 0); IsBoot = $false; IsClustered = $false; IsHighlyAvailable = $false } }
 function Get-PhysicalDisk { [CmdletBinding()] param($DeviceNumber) if ($DeviceNumber -eq 2) { [pscustomobject]@{ CannotPoolReason = 'In a Pool' } } }
@@ -155,14 +155,16 @@ test('Windows: the helper asks only about the disks near the job\'s own, and say
   const file = path.join(recordFolder(t), 'loop.ps1');
   writeFileSync(file, `$ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
-public static class FlashEraserSas { public static void Update() { } }
+public static class FlashEraserSas { public static void Update() { } public static void Open(int d) { FlashEraserPrep.Log += "open " + d + ";"; } public static void Close() { FlashEraserPrep.Log += "close;"; } }
 public static class FlashEraserPrep {
   public sealed class H : System.IDisposable { public int N; public void Dispose() { } } public static H Hold(int d) { return new H { N = d }; } public static H HoldRead(int d) { return new H { N = d }; }
   public static string LayoutRefusal(H h) { if (System.Environment.GetEnvironmentVariable("FE_NOLAYOUT") == h.N.ToString()) throw new System.Exception("fixture"); return ""; }
   public static string Log = "";
   public static void UnlockAll() { }
-  public static string LockAll(string[] v, int n) { Log += "lock " + string.Join(",", v) + ";"; return null; }
+  public static string VirtualPc(int d) { return ""; }
+  public static string LockAll(string[] v, int n, params int[] d) { Log += "lock " + string.Join(",", v) + " alone " + string.Join(",", d) + ";"; return null; }
   public static void DismountAll() { }
+  public static void SoleUse(int d) { Log += "sole " + d + ";"; if (System.Environment.GetEnvironmentVariable("FE_INUSE") == d.ToString()) throw new System.Exception("another program has the disk open"); }
   public static void SetOffline(int d, bool o) { Log += (o ? "off " : "on ") + d + ";"; }
 }
 '@
@@ -229,8 +231,12 @@ Say @{ asked = @($asked); log = [FlashEraserPrep]::Log }
 
   const [off, , log] = run(['offline 4 5 -']);
   assert.equal(off.ok, true, off.error);
-  assert.match(log.log, /lock .*Volume\{3\}.*off 3;off 4;off 5;/);
+  assert.match(log.log, /^close;lock .*Volume\{3\}.* alone 3,4,5;off 3;off 4;off 5;sole 3;sole 4;sole 5;open 3;/);
   assert.deepEqual(off.took, [3, 4, 5]);
+  // Somebody opened the second path in the meantime: everything goes back, and the helper has its disk again.
+  const [late, , back] = run(['offline 4 5 -'], { FE_INUSE: '4' });
+  assert.equal(late.ok, false); assert.match(late.error, /another program has the disk open/);
+  assert.match(back.log, /sole 3;sole 4;(on \d;){3}open 3;$/);
   assert.equal(run(['offline - - -'], { FE_UNREAD: '1' })[0].ok, false);
   assert.equal(run(['offline 4 - 3,4'], { FE_UNREAD: '1' })[0].ok, true);
   // The unit with the failed sanitize is excused; the healthy one with unreadable partitions is not.

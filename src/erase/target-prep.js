@@ -7,6 +7,8 @@
 //   2. linuxExclusiveOpen(path): opens the block device with O_EXCL (no O_CREAT). On Linux
 //      this claims the device exclusively and fails with EBUSY while anything else holds it
 //      (a mounted partition, md, dm, an imported ZFS pool, or another exclusive opener).
+//      A program that opened the disk plainly, such as a virtual PC with the raw disk, holds no claim and is not
+//      refused by the kernel; linux-other-users.js looks for those while the claim is held.
 //      It reads and writes nothing. Needs root; without root the answer is unknown. The
 //      executor must repeat it and keep the handle open while the command runs.
 //      Kernel: block/bdev.c bd_may_claim(); claiming a partition marks the whole disk, so an
@@ -14,6 +16,7 @@
 //      against torvalds/linux master, 2026-11-21).
 
 import { open, constants } from 'node:fs/promises';
+import { openAlone, otherUsers } from '../linux/linux-other-users.js';
 
 // Filesystem signatures that mean "member of something bigger"; the something may or may
 // not be assembled right now, so these warn rather than block.
@@ -45,13 +48,14 @@ export function linuxInUse(device) {
 }
 
 // Returns { exclusive: true | false | null, reason }. Nothing is read or written.
-export async function linuxExclusiveOpen(path, { openFile = open } = {}) {
+export async function linuxExclusiveOpen(path, { openFile = open, others = openFile === open ? otherUsers : () => [] } = {}) {
   if (typeof path !== 'string' || !/^\/dev\/nvme\d+n\d+$/.test(path)) return { exclusive: null, reason: 'not an NVMe namespace path' };
   let h;
   try {
-    h = await openFile(path, constants.O_RDONLY | constants.O_EXCL);
+    h = await openAlone(path, () => openFile(path, constants.O_RDONLY | constants.O_EXCL), others);
     return { exclusive: true, reason: 'no other user holds the device right now' };
   } catch (e) {
+    if (e.by) return { exclusive: false, reason: `it is open in ${e.by}` };
     if (e.code === 'EBUSY') return { exclusive: false, reason: 'the kernel reports the device busy (mounted, held by dm/md/ZFS, or opened exclusively elsewhere)' };
     if (e.code === 'EACCES' || e.code === 'EPERM') return { exclusive: null, reason: 'needs root' };
     return { exclusive: null, reason: `${e.code || 'error'}: ${String(e.message).split('\n')[0]}` };

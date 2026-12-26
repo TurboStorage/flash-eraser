@@ -46,7 +46,8 @@ test('execute: preview by default, exact confirmation, root, O_EXCL, full write,
 
 test('verify catches a block that does not hold the pattern; EBUSY refuses before writing', async () => {
   const dev = memDevice(9 << 20, { corruptAt: 3 << 20 });
-  const deps = { discover: async () => [disk()], open: dev.open, exec: async () => ({}), isRoot: () => true, seed: 1n };
+  const deps = { discover: async () => [{ ...disk(), bus: 'nvme' }], open: dev.open, exec: async () => ({}), isRoot: () => true, seed: 1n,
+    selfTestPoll: async () => ({ status: 'reported', identity: { result: 'match' }, log: { current: 'none', results: [] } }) };
   const r = await overwriteLinux('S100', { execute: true, expected: { anySerial: 'S100' }, verify: 'full', deps });
   assert.equal(r.ok, false); assert.equal(r.mismatches, 1);
   const busy = await overwriteLinux('S100', { execute: true, expected: { anySerial: 'S100' }, deps: { ...deps, open: async () => { const e = new Error('busy'); e.code = 'EBUSY'; throw e; } } });
@@ -56,6 +57,11 @@ test('verify catches a block that does not hold the pattern; EBUSY refuses befor
   const good = await overwriteLinux('S100', { execute: true, expected: { anySerial: 'S100' }, verify: 'full', deps: { ...deps, open: memDevice(9 << 20).open } });
   assert.equal(good.ok, true, good.error); assert.match(good.assurance, /Clear \(every pass written, last pass read back\); not Purge/);
   assert.match((await overwriteLinux('S100', { deps })).assurance, /NIST SP 800-88 Clear; not Purge/, 'preview: the intended level');
+  // A drive whose connection is not known may hide sectors: no class, before and after.
+  const unknown = { ...deps, discover: async () => [{ ...disk(), bus: undefined }] };
+  const plain = await overwriteLinux('S100', { execute: true, expected: { anySerial: 'S100' }, verify: 'full', deps: { ...unknown, open: memDevice(9 << 20).open } });
+  assert.equal(plain.ok, true, plain.error);
+  for (const x of [plain, await overwriteLinux('S100', { deps: unknown })]) { assert.match(x.assurance, /^No method class: .*hides sectors/); assert.doesNotMatch(x.assurance, /\bClear\b/); }
 });
 
 test('a disk whose size is not a multiple of 4 KiB gets its tail written and verified', async () => {

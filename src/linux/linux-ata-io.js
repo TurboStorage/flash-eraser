@@ -8,6 +8,7 @@ import { constants } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { holdExclusive } from '../erase/erase-exec.js';
+import { otherUsers } from './linux-other-users.js';
 import { LOST, NOT_SENT, MODE_PAGE_BYTES } from './linux-ata-send.js';
 import { sendInWorker } from './linux-ata-spawn.js';
 import { decodeSanitizeStatus } from '../ata/ata-sanitize-status.js';
@@ -31,7 +32,7 @@ const flushCache = (devicePath) => run('blockdev', ['--flushbufs', devicePath], 
 
 export function createLinuxAtaIo({
   devicePath, store, showPassword, onStage = () => {},
-  send = sendInWorker, openFile = fsOpen, flush = flushCache,
+  send = sendInWorker, openFile = fsOpen, others = openFile === fsOpen ? otherUsers : () => [], flush = flushCache,
   now = () => Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms)),
 }) {
   let drive = null;       // non-exclusive descriptor the commands go through
@@ -53,7 +54,7 @@ export function createLinuxAtaIo({
     async takeOffline() {
       if (held) return;
       let handle = null;
-      const got = await holdExclusive([devicePath], { openFile: async (p, flags) => (handle = await openFile(p, flags | constants.O_RDWR)) });
+      const got = await holdExclusive([devicePath], { openFile: async (p, flags) => (handle = await openFile(p, flags | constants.O_RDWR)), others });
       if (!got.ok) throw new Error(`${devicePath} cannot be held exclusively: ${got.reason}`);
       const [a, b] = [await handle.stat(), await drive.stat()];
       if (a.rdev !== b.rdev) { await got.release(); throw new Error(`${devicePath} is not the same device any more`); }

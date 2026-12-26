@@ -33,6 +33,7 @@ async function listing(disks, { boot = null } = {}) {
   const u16 = (list) => { const b = Buffer.alloc(4 + 2 * list.length); list.forEach((n, i) => b.writeUInt16LE(n, 4 + 2 * i)); return b; };
   const missing = () => Object.assign(new Error('no'), { code: 'ENOENT' });
   const readFacts = () => readSystemFacts({
+    sector: async () => Buffer.alloc(512),
     read: async (p) => {
       if (p === '/etc/fstab' || p === '/proc/cmdline') return '';
       const name = p.split('/').at(-1).replace(/-8be4.*/, '');

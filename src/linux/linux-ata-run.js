@@ -77,7 +77,7 @@ export async function readIdentifySerial(devicePath, deps = {}) {
   }
 }
 
-const pick = (deps) => Object.fromEntries(['send', 'openFile', 'flush', 'now', 'wait'].filter((k) => deps[k]).map((k) => [k, deps[k]]));
+const pick = (deps) => Object.fromEntries(['send', 'openFile', 'others', 'flush', 'now', 'wait'].filter((k) => deps[k]).map((k) => [k, deps[k]]));
 
 // Why this disk must not be changed now. Empty: nothing stands in the way.
 export function targetBlockers(d) {

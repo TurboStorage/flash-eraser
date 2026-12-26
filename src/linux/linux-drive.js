@@ -10,6 +10,7 @@ import { open as openDefault, constants } from 'node:fs/promises';
 import { normalizeLinux } from '../drives/devices.js';
 import { LSBLK_COLUMNS, SYSTEM_MOUNT_POINTS, markSystemUse, readSystemFacts } from './linux-system-use.js';
 import { pinDevices } from './linux-pin.js';
+import { openAlone, otherUsers } from './linux-other-users.js';
 import { linuxInUse } from '../erase/target-prep.js';
 import { openedAgain } from '../erase/erase-exec.js';
 // execFile-style runner (argument array, no shell) that can also feed stdin (sfdisk reads its script there).
@@ -161,11 +162,11 @@ export function sfdiskScript(o) {
 }
 
 // An exclusive open of the disk, or a refusal: busy, or this account may not open it.
-async function claimDisk(target, openFile) {
-  try { return await openedAgain(() => openFile(target, constants.O_RDONLY | constants.O_EXCL)); }
+async function claimDisk(target, openFile, others) {
+  try { return await openedAgain(() => openAlone(target, () => openFile(target, constants.O_RDONLY | constants.O_EXCL), others)); }
   catch (e) {
     if (e.code === 'EACCES' || e.code === 'EPERM') throw new Error(`refusing: ${target} cannot be opened for the exclusive check: run as root (start with sudo)`);
-    throw new Error(`refusing: ${target} ${e.code === 'EBUSY' ? 'is busy (mounted, held by dm/md/ZFS, or opened exclusively elsewhere)' : `could not be opened (${e.code ?? e.message})`}`);
+    throw new Error(`refusing: ${target} ${e.by ? `is open in ${e.by}` : e.code === 'EBUSY' ? 'is busy (mounted, held by dm/md/ZFS, or opened exclusively elsewhere)' : `could not be opened (${e.code ?? e.message})`}`);
   }
 }
 
@@ -199,7 +200,7 @@ async function lookAtDisk(target, { exec, readdir, readFacts, expectSerial, star
 // the listed one. A refusal after a command has changed the disk says what was done. Image files with
 // a partition table work for ext4 and vfat (their mkfs can write at an offset); other file systems on images need
 // table "none".
-export async function prepareLinux(target, opts, { exec = run, sh = runner({ exec }), stat = statSync, readdir = readdirSync, expectSerial = null, expectSize = null, openFile = openDefault, readFacts = readSystemFacts } = {}) {
+export async function prepareLinux(target, opts, { exec = run, sh = runner({ exec }), stat = statSync, readdir = readdirSync, expectSerial = null, expectSize = null, openFile = openDefault, others = openFile === openDefault ? otherUsers : () => [], readFacts = readSystemFacts } = {}) {
   const isFile = stat(target, { throwIfNoEntry: false })?.isFile() === true;
   if (!isFile && !DISK_RE.test(target)) throw new RangeError('target: a whole-disk device or an image file');
   const size = isFile ? stat(target).size : null;
@@ -212,7 +213,7 @@ export async function prepareLinux(target, opts, { exec = run, sh = runner({ exe
   // Right before a command that writes. Returns what was read; throws when the disk may not be written.
   const check = async (partition = null) => {
     if (isFile) return null;
-    const handle = await claimDisk(target, openFile);
+    const handle = await claimDisk(target, openFile, others);
     try {
       const now = await lookAtDisk(target, { exec, readdir, readFacts, expectSerial, startedBlank: was?.blank === true });
       if (was === null && expectSize != null && now.size !== expectSize) throw new Error(`refusing: ${target} has size ${now.size}, not ${expectSize} (device names may have changed)`);

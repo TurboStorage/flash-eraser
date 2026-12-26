@@ -154,12 +154,21 @@ while ($true) {
       $o = @{}
 ${identityPs(disk, b64(serial), { ownDiskOnly: true })}
 ${refusalPs(disk)}
-      # A disk that is offline already has no volume to lock or dismount.
-      if (-not $o.wasOffline) {
-        $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+      # A disk that is offline already has no volume to lock or dismount, and may still be in use. The helper lets go of
+      # its own handle for the look; Test-Held checks the new one before anything is sent.
+      if ($o.wasOffline) { $vols = @() }
+      $went = $false
+      [FlashEraserAta]::Release()
+      try {
+        $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${disk})
         if ($err) { throw "lock failed: $err" }
-        try { [FlashEraserPrep]::DismountAll(); [FlashEraserPrep]::SetOffline(${disk}, $true) }
-        catch { [FlashEraserPrep]::UnlockAll(); throw }
+        if (-not $o.wasOffline) { [FlashEraserPrep]::DismountAll(); [FlashEraserPrep]::SetOffline(${disk}, $true); $went = $true; [FlashEraserPrep]::SoleUse(${disk}) }
+        [FlashEraserAta]::Hold(${disk})
+      } catch {
+        [FlashEraserPrep]::UnlockAll()
+        if ($went) { try { [FlashEraserPrep]::SetOffline(${disk}, $false) } catch { } }
+        try { [FlashEraserAta]::Hold(${disk}) } catch { }
+        throw
       }
       $taken = $true
       $r = @{ ok = $true }

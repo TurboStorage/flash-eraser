@@ -277,11 +277,11 @@ ${selfTestGatePs(diskNumber)}
   $o.size = $size; $o.logicalSectorSize = $sector
   if ($size -le 0 -or $sector -lt 512 -or ($size % $sector) -ne 0) { throw "refusing: disk size $size is not a multiple of the sector size $sector" }
   Send-Live 'lock'
-  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20)
+  $err = [FlashEraserPrep]::LockAll([string[]]$vols, 20, ${diskNumber})
   if ($err) { $o.refused = $err; throw "lock failed: $err" }
   $o.steps += "locked $($vols.Count) volume(s)"
   [FlashEraserPrep]::DismountAll(); $o.steps += 'dismounted'
-  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; $o.steps += 'disk offline until reboot'
+  [FlashEraserPrep]::SetOffline(${diskNumber}, $true); $offline = $true; [FlashEraserPrep]::SoleUse(${diskNumber}); $o.steps += 'disk offline until reboot'
   [FlashEraserOverwrite]::Hold(${diskNumber})
 ${onHandle}
   $passList = @(${passListPs(std, seed)})

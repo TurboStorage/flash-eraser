@@ -22,6 +22,7 @@ import { definedCommand, decodeVpdDeviceId, decodeVpdSerial } from '../scsi/scsi
 import { RECORD_DIR, fileRecords, revisionOf } from '../scsi/scsi-records.js';
 import { runScsiJob } from '../scsi/scsi-job.js';
 import { chooseCheck, chooseMark, noMark } from './linux-at-work.js';
+import { openAlone, otherUsers } from './linux-other-users.js';
 
 const DISK = /^\/dev\/sd[a-z]+$/;
 const SENSE_LENGTH = 252;
@@ -86,7 +87,7 @@ function withEarlier(main, others, notes, move) {
 }
 
 export function linuxSystem({
-  ioctl = null, exec = run, open = openSync, close = closeSync, read = readFileSync, readdir = readdirSync, realpath = realpathSync,
+  ioctl = null, exec = run, open = openSync, openIn = open === openSync ? otherUsers : () => [], close = closeSync, read = readFileSync, readdir = readdirSync, realpath = realpathSync,
   recordDir = RECORD_DIR, records = null, folderOptions = {}, onNotice = null,
   // Where the job records go; a recordDir of its own is used as given.
   place = recordDir === RECORD_DIR ? () => jobPlace() : null, awake = holdAwake, wait = null, now = null,
@@ -176,11 +177,12 @@ export function linuxSystem({
     if (!DISK.test(devicePath)) throw new Error(`${devicePath} is not a SCSI disk path (/dev/sdX)`);
     const flags = change ? constants.O_RDWR | (constants.O_EXCL ?? 0) : constants.O_RDONLY;
     const hold = async (p) => {
-      try { return await openedAgain(async () => open(p, flags | (constants.O_NONBLOCK ?? 0))); }
+      const openIt = async () => open(p, flags | (constants.O_NONBLOCK ?? 0));
+      try { return await openedAgain(() => (change ? openAlone(p, openIt, openIn) : openIt())); }
       catch (e) {
         if (e.code === 'EBUSY') {
           const node = (await disks()).find((d) => d.path === p);
-          throw new Error(`${p} is in use: ${(node && uses(node).join(' ')) || 'the kernel reports it busy (mounted, held or opened exclusively elsewhere)'}`);
+          throw new Error(`${p} is in use: ${e.by ? `it is open in ${e.by}` : (node && uses(node).join(' ')) || 'the kernel reports it busy (mounted, held or opened exclusively elsewhere)'}`);
         }
         if (e.code === 'EACCES' || e.code === 'EPERM') throw new Error(`${p} cannot be opened: run as root`);
         throw new Error(`${p} cannot be opened: ${e.code ?? e.message}`);

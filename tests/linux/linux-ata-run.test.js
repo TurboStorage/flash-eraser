@@ -233,6 +233,15 @@ test('a disk another process holds is not touched', async () => {
   });
 });
 
+test('a disk another program has open without a claim is not touched', async () => {
+  await withBench({}, {}, async (b) => {
+    b.deps.others = () => ['qemu-system-x86 (process 71)'];
+    const got = await b.run();
+    assert.match(got.error, /cannot be held exclusively: open in qemu-system-x86 \(process 71\)/);
+    assert.equal(b.kernel.calls.length, 0);
+  });
+});
+
 test('the layer reports LUKS as no pool, and a plain disk as free', () => {
   assert.deepEqual(targetBlockers(confirmedDevice({ volumes: [{ path: '/dev/sdb1', type: 'part', filesystem: 'crypto_LUKS', mountpoints: [], topology: { holders: [] } }] })), []);
 });

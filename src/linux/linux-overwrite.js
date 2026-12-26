@@ -37,7 +37,7 @@ import { promisify } from 'node:util';
 import { discover } from '../drives/devices.js';
 import { linuxInUse } from '../erase/target-prep.js';
 import { getStandard, DEFAULT_STANDARD, describePass, standardSummary } from '../erase/overwrite-standards.js';
-import { overwriteAssurance } from '../erase/assurance.js';
+import { overwriteAssurance, overwriteLevel } from '../erase/assurance.js';
 import { passSeed } from '../windows/win-overwrite.js';
 import { classifyBlock, analyzeCapacity, samplePlan } from '../erase/capacity-check.js';
 import { querySelfTestPoll } from '../drives/nvme-query.js';
@@ -46,6 +46,7 @@ import { openedAgain } from '../erase/erase-exec.js';
 import { chooseMark } from './linux-at-work.js';
 import { listedChange } from './linux-recheck.js';
 import { linuxDeviceNumber } from './linux-swap.js';
+import { openAlone, otherUsers } from './linux-other-users.js';
 const run = promisify(execFile);
 
 export const CHUNK = 4 << 20;
@@ -147,7 +148,7 @@ export async function runLinuxOverwrite(serial, { expected = null, standard = DE
     : r.stopped === 'verify' ? `stopped on request during the read-back: ${r.passesDone} pass(es) written over ${gb(r.size)}, the read-back is not complete${r.writeFailedAt != null ? `; writes had failed after ${gb(r.writeFailedAt)}` : ''}${r.mismatches > 0 ? `; ${r.mismatches} range(s) read so far do not hold this run's data` : ''}`
     : !r.sent ? `not started: ${r.error ?? 'refused'}`
     : r.capacity && !r.capacity.ok ? `capacity check FAILED (${r.capacity.verdict}): ${r.capacity.summary}`
-    : r.ok ? `overwrite complete (${standard}): ${r.passesDone} pass(es) over ${gb(r.size)} in ${r.writeSeconds} s, ${r.verified}`
+    : r.ok ? `overwrite complete (${getStandard(standard).name}): ${r.passesDone} pass(es) over ${gb(r.size)} in ${r.writeSeconds} s, ${r.verified}`
     : r.mismatches > 0 ? `overwrite FAILED verify: ${r.mismatches} range(s) do not hold this run's data`
     : `overwrite stopped in pass ${(r.passesDone ?? 0) + 1} of ${r.passes} after ${gb(r.written)}: ${r.error ?? 'unknown'}`;
   return { ...r, result: progressError ? `${result}. ${progressError}` : result, ...(progressError ? { warnings: [...(r.warnings ?? []), progressError] } : {}), assurance: overwriteAssurance(r) };
@@ -212,7 +213,7 @@ async function overwriteLinuxRun(serial, { execute = false, expected = null, ver
   const warnings = [], selfTest = t.blockers.length ? {} : await selfTestCheck(d, deps.selfTestPoll ?? querySelfTestPoll, 'linux');
   if (selfTest.blocker) t.blockers.push(selfTest.blocker); if (selfTest.warning) warnings.push(selfTest.warning);
   const cacheNote = await writeCacheNote(d.path, deps.readFile); if (cacheNote) warnings.push(cacheNote);
-  const preview = { device: d.path, model: d.model, serial: d.serial, size: d.size, blockers: t.blockers, warnings, confirmWith: CONFIRM_WORD, assurance: 'NIST SP 800-88 Clear; not Purge',
+  const preview = { device: d.path, model: d.model, serial: d.serial, size: d.size, blockers: t.blockers, warnings, confirmWith: CONFIRM_WORD, bus: d.bus ?? null, assurance: overwriteLevel(d.bus),
     standard: std.id, passes: std.passes.length, experimental: driveLabel(d.bus) };
   if (t.blockers.length) return { ...preview, sent: false, refused: t.blockers };
   if (!execute) return { ...preview, dryRun: true, standardSummary: standardSummary(std, { sizeBytes: d.size }), steps: ['re-check', 'O_EXCL claim', `write ${std.passes.length} pass(es), fsync after each`, 'flush page cache', 'verify the last pass'] };
@@ -221,6 +222,7 @@ async function overwriteLinuxRun(serial, { execute = false, expected = null, ver
   if (changed) throw new Error(changed);
   if (!(deps.isRoot ?? (() => process.getuid?.() === 0))()) return { ...preview, sent: false, error: 'node must run as root for the exclusive claim and raw writes' };
   const openFile = deps.open ?? openDefault, exec = deps.exec ?? run, now = deps.now ?? Date.now;
+  const others = deps.others ?? (deps.open ? () => [] : otherUsers);
   // size4k: whole 4 KiB blocks; a disk whose size is not a multiple of 4 KiB also gets its tail written
   // (see passBytes) and verified, so no sector is left untouched.
   const key = deps.seed ?? randomBytes(8).readBigUInt64LE(0), size = d.size, size4k = size - (size % 4096), tail = size - size4k;
@@ -231,7 +233,8 @@ async function overwriteLinuxRun(serial, { execute = false, expected = null, ver
   held.push(mark);
   if (mark.warning) warnings.push(mark.warning);
   let fh;
-  try { fh = await openedAgain(() => openFile(d.path, fsc.O_RDWR | fsc.O_EXCL)); } catch (e) { return { ...o, error: `exclusive open refused: ${e.code ?? e.message}` }; }
+  try { fh = await openedAgain(() => openAlone(d.path, () => openFile(d.path, fsc.O_RDWR | fsc.O_EXCL), others)); }
+  catch (e) { return { ...o, error: `exclusive open refused: ${e.by ? `the drive is open in ${e.by}` : e.code ?? e.message}` }; }
   const stopNow = () => Boolean(deps.shouldStop?.());
   const live = (stage, data = null) => { try { deps.onLive?.({ stage, at: new Date().toISOString(), data }); } catch { /* the view must not affect the erase */ } };
   try {
